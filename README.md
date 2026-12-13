@@ -25,3 +25,7 @@ The workflow checks JavaScript syntax, parses the manifest, verifies referenced 
 ### iPhone Passwords / Face ID
 
 After saving an encrypted connection, add a credential in Apple Passwords for `https://pilotens.github.io/app-factory/`, username `app-factory-vault`, password your vault passphrase (not the GitHub PAT). When unlocking, use Password AutoFill and authenticate via Face ID if prompted. Automatic save prompts and standalone PWA AutoFill behavior depend on iOS; manual entry in Passwords is the fallback. This is Password AutoFill, not a native biometric or passkey integration.
+
+## Personal Operations v2
+
+Eight independent domains plus an unclassified inbox. Registry preferences are local to the browser and account; only repository IDs, category IDs and active/paused state persist. Paused hides jobs from the operations overview, not GitHub schedules. Unknown projects remain unclassified. GitHub actions and issues are shown from live data. The only approved manual job in this version is the private CTI repository's `cti-collect.yml`; it requires Actions write, while private report reading requires Contents read. Use a fine-grained token restricted to relevant repositories; no Contents write or administration permissions are necessary. Notion and OpenAI integrations must be set up in private workers, never in the public frontend. Other domain-specific pipelines are not yet implemented.
