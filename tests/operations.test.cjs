@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('operations.js','utf8');
 const ctx=vm.createContext({URL});
-vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel}',ctx);
+vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport}',ctx);
 const h=ctx.helpers;
 const json=x=>JSON.parse(JSON.stringify(x));
 test('known domains and unknown projects',()=>{assert.deepEqual(json(h.defaultDomains('CTI')),['cyber']);assert.deepEqual(json(h.defaultDomains('Custombuild')),['products']);assert.deepEqual(json(h.defaultDomains('traceless')),['cyber','products']);assert.deepEqual(json(h.defaultDomains('new-game')),['unclassified'])});
@@ -15,3 +15,5 @@ test('safe app launch addresses and favorite preferences',()=>{assert.equal(h.sa
 
 test('provider check is scoped to private active CTI on main',()=>{const r={private:true,archived:false,name:'CTI',default_branch:'main'};assert.equal(h.eligibleIntegrationRepo(r),true);for(const x of [{...r,private:false},{...r,archived:true},{...r,name:'Other'},{...r,default_branch:'dev'}])assert.equal(h.eligibleIntegrationRepo(x),false)});
 test('provider status reports only actual observed conclusions',()=>{assert.equal(h.providerCheckLabel(null)[0],'muted');assert.equal(h.providerCheckLabel({status:'in_progress'})[0],'warn');assert.equal(h.providerCheckLabel({status:'completed',conclusion:'success'})[0],'good');assert.equal(h.providerCheckLabel({status:'completed',conclusion:'failure'})[0],'warn');assert.equal(h.providerCheckLabel({status:'completed',conclusion:'skipped'})[0],'muted')});
+
+test('CTI report validates required schema and date',()=>{const r={schema:'cti.report.v1',generated_at:'2026-12-13',items:[{id:'CVE-test'}]};assert.equal(h.validCtiReport(r),true);assert.equal(h.validCtiReport({...r,generated_at:'invalid'}),false);assert.equal(h.validCtiReport({...r,items:[null]}),false);assert.equal(h.validCtiReport({...r,schema:'other'}),false)});
