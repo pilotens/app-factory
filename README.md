@@ -53,3 +53,7 @@ CTI displays independent source status, additional intelligence observations, an
 ## Personal Operations v2.6
 
 Cyber Intelligence now includes an editable prompt composer with scoped templates, explicit opt-in to publish results to Notion and App Factory, and clipboard handoff to ChatGPT. An optional ordinary ChatGPT conversation URL is saved locally per GitHub account; prompt text is kept only in the active app session and cleared on logout. The app does not send prompts via an undocumented URL or automatically submit messages into ChatGPT. Paste and send in ChatGPT; connector availability depends on the selected conversation. No API key, new installation or external prompt storage is required.
+
+## Personal Operations v2.7
+
+Cyber prompt composer remains visible even if the mobile GitHub token cannot access private CTI. The app probes the authenticated CTI repository directly when absent from the returned list, never bypasses permissions, and provides a diagnostic if it is unavailable. The Cyber view includes CTI even if local categorization differs. A same-origin public version.json check shows when a newer deployment exists; reloading is explicit and preserves the vault. Syncing data is distinct from updating app code.
