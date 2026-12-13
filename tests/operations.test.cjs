@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('operations.js','utf8');
 const ctx=vm.createContext({URL});
-vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport}',ctx);
+vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validChatTarget,buildCyberPrompt}',ctx);
 const h=ctx.helpers;
 const json=x=>JSON.parse(JSON.stringify(x));
 test('known domains and unknown projects',()=>{assert.deepEqual(json(h.defaultDomains('CTI')),['cyber']);assert.deepEqual(json(h.defaultDomains('Custombuild')),['products']);assert.deepEqual(json(h.defaultDomains('traceless')),['cyber','products']);assert.deepEqual(json(h.defaultDomains('new-game')),['unclassified'])});
@@ -17,3 +17,6 @@ test('provider check is scoped to private active CTI on main',()=>{const r={priv
 test('provider status reports only actual observed conclusions',()=>{assert.equal(h.providerCheckLabel(null)[0],'muted');assert.equal(h.providerCheckLabel({status:'in_progress'})[0],'warn');assert.equal(h.providerCheckLabel({status:'completed',conclusion:'success'})[0],'good');assert.equal(h.providerCheckLabel({status:'completed',conclusion:'failure'})[0],'warn');assert.equal(h.providerCheckLabel({status:'completed',conclusion:'skipped'})[0],'muted')});
 
 test('CTI report validates required schema and date',()=>{const r={schema:'cti.report.v1',generated_at:'2026-12-13',items:[{id:'CVE-test'}]};assert.equal(h.validCtiReport(r),true);assert.equal(h.validCtiReport({...r,generated_at:'invalid'}),false);assert.equal(h.validCtiReport({...r,items:[null]}),false);assert.equal(h.validCtiReport({...r,schema:'other'}),false)});
+
+test('CTI prompt is scoped and writing requires explicit selection',()=>{const p=h.buildCyberPrompt('Analysera EPSS',false);assert.ok(p.includes('Analysera EPSS'));assert.ok(p.includes('Ändra inga filer'));assert.ok(p.includes('cti-results'));const save=h.buildCyberPrompt('Analysera EPSS',true);assert.ok(save.includes('reports/chatgpt-latest.json'));assert.ok(save.includes('utan dubbletter'));assert.throws(()=>h.buildCyberPrompt(' ',false));assert.throws(()=>h.buildCyberPrompt('x'.repeat(6001),false))});
+test('chat handoff permits only normal ChatGPT conversation URLs without prompts or credentials',()=>{assert.equal(h.validChatTarget('https://chatgpt.com/'),'https://chatgpt.com/');const u='https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc';assert.equal(h.validChatTarget(u),u);for(const x of ['https://chatgpt.com/?q=secret','https://chatgpt.com/share/test','https://chatgpt.com.evil.example/','https://a:b@chatgpt.com/','https://chatgpt.com/#secret','javascript:alert(1)'])assert.equal(h.validChatTarget(x),'')});
