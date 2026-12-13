@@ -40,7 +40,7 @@ function home(root){
 function domains(root){
   if(!state.connected){root.append(promptConnect());return}
   const select=el('select');select.setAttribute('aria-label','Verksamhetsområde');for(const [id,name] of [['all','Alla appar'],...DOMAIN_LIST]){let o=el('option','',name);o.value=id;select.append(o)}select.value=selectedDomain;select.addEventListener('change',()=>{selectedDomain=select.value;render()});
-  root.append(select);const domain=DOMAIN_LIST.find(d=>d[0]===selectedDomain);if(domain)root.append(panel(domain[1],el('p','',domain[2])));if(selectedDomain==='cyber'){const cti=state.repos.find(eligibleIntegrationRepo);if(cti)root.append(panel('CTI Dashboard',el('p','','Dagliga analyser, rullande 30 dagar och månadsrapporter.'),btn('Öppna CTI Dashboard',()=>archiveDialog(cti),'primary')));root.append(cyberPromptPanel(cti));}
+  root.append(select);const domain=DOMAIN_LIST.find(d=>d[0]===selectedDomain);if(domain)root.append(panel(domain[1],el('p','',domain[2])));if(selectedDomain==='cyber'){const cti=state.repos.find(eligibleIntegrationRepo);if(cti)root.append(panel('CTI Dashboard',el('p','','Dagliga analyser under aktuell kalendermånad och sparade månadsrapporter.'),btn('Öppna CTI Dashboard',()=>archiveDialog(cti),'primary')));root.append(cyberPromptPanel(cti));}
   const rs=domainRepos(selectedDomain).slice();if(selectedDomain==='cyber'){const cti=state.repos.find(eligibleIntegrationRepo);if(cti&&!rs.some(r=>r.id===cti.id))rs.push(cti)}rs.sort((a,b)=>Number(!!getPrefs(b).favorite)-Number(!!getPrefs(a).favorite)||a.name.localeCompare(b.name));let cards=el('div','cards');for(const r of rs){const pref=getPrefs(r),[cls,t]=status(r);let tags=el('div','tag-list');for(const id of pref.domains)tags.append(el('span','tag',DOMAIN_LIST.find(d=>d[0]===id)?.[1]||id));cards.append(add(el('article','repo'),add(el('div','row'),el('h3','',r.name),el('span','tag',pref.enabled?'Aktiv i översikten':'Pausad')),tags,el('p','',r.description||'Ingen beskrivning'),el('span',cls,t),add(el('div','buttons'),...(pref.launch?[launchLink(pref.launch)]:[]),btn('Detaljer',()=>inspect(r),'primary'),btn('Konfigurera',()=>registryDialog(r)),btn('Drift',()=>operationDialog(r)))))}if(!rs.length)cards.append(el('p','empty','Inga registrerade GitHub-appar i detta område.'));root.append(cards,el('p','section','Kategorier och pausning är lokala inställningar för översikten. Pausning stoppar inte schemalagda GitHub-jobb.'))
 }
 function registryDialog(r){
@@ -125,7 +125,7 @@ async function intelligencePanel(r,gen,id,body,archived=null){
  tabs.addEventListener('change',renderIntel);search.addEventListener('input',renderIntel);view.append(tabs,search,items);renderIntel();
 }
 function validArchive(x){
- return !!x&&x.schema==='cti.archive.v1'&&x.retention_days===30&&/^\d{4}-\d{2}-\d{2}$/.test(x.latest_day)&&x.daily&&typeof x.daily==='object'&&Object.keys(x.daily).length<=30&&Object.keys(x.daily).every(k=>/^\d{4}-\d{2}-\d{2}$/.test(k))&&x.monthly&&typeof x.monthly==='object'&&Object.keys(x.monthly).every(k=>/^\d{4}-\d{2}$/.test(k));
+ return !!x&&x.schema==='cti.archive.v1'&&(x.retention_policy==='calendar_month'||x.retention_days===30)&&/^\d{4}-\d{2}-\d{2}$/.test(x.latest_day)&&x.daily&&typeof x.daily==='object'&&Object.keys(x.daily).length<=(x.retention_policy==='calendar_month'?31:30)&&Object.keys(x.daily).every(k=>/^\d{4}-\d{2}-\d{2}$/.test(k))&&x.monthly&&typeof x.monthly==='object'&&Object.keys(x.monthly).every(k=>/^\d{4}-\d{2}$/.test(k));
 }
 function validMonthly(x,period){return !!x&&x.schema==='cti.monthly.v1'&&x.month===period&&x.daily&&typeof x.daily==='object'&&Object.keys(x.daily).length<=31&&Object.keys(x.daily).every(k=>k.startsWith(period+'-')&&/^\d{4}-\d{2}-\d{2}$/.test(k))}
 function validAnalysis(x,period){return !!x&&x.schema==='cti.analysis.v1'&&x.period===period&&typeof x.summary==='string'&&Array.isArray(x.findings)&&x.findings.length<=150}
@@ -163,7 +163,7 @@ function dailyDashboard(target,report,graph,evidence,discovery){
 }
 function monthlyDashboard(target,m){
  const days=Object.entries(m.daily).sort((a,b)=>a[0].localeCompare(b[0]));
- target.append(panel('Månadsöversikt · '+m.month,el('p','muted',m.status==='closed'?'Avslutad kalendermånad':'Pågående kalendermånad'),add(el('div','metrics'),metric('Dagar med rapport',m.days_covered),metric('Unika indexerade KEV',m.unique_indexed_kev),metric('Unika ATT&CK-ID',m.unique_technique_refs),metric('Unika aktörsomnämnanden',m.unique_actor_mentions)),el('p','','Täckning: '+String(m.first_day||'–')+' till '+String(m.last_day||'–')),el('p','muted',String(m.scope||''))));
+ target.append(panel('Månadsöversikt · '+m.month,el('p','muted',m.status==='closed'?'Avslutad kalendermånad':'Pågående kalendermånad'),add(el('div','metrics'),metric('Dagar med rapport',String(m.days_covered)+'/'+String(m.days_in_month??new Date(Date.UTC(Number(m.month.slice(0,4)),Number(m.month.slice(5)),0)).getUTCDate())),metric('Unika indexerade KEV',m.unique_indexed_kev),metric('Unika ATT&CK-ID',m.unique_technique_refs),metric('Unika aktörsomnämnanden',m.unique_actor_mentions)),el('p','','Täckning: '+String(m.first_day||'–')+' till '+String(m.last_day||'–')),el('p','muted',String(m.scope||''))));
  target.append(archiveBars('IOC-kandidater per insamlingsdag',days.map(([k,v])=>[k,v.ioc_candidates]),'Överlappande dagliga fönster, får inte summeras till unika IOC:er.'));
  target.append(archiveBars('Extraherade dokument per dag',days.map(([k,v])=>[k,v.extracted])));
  target.append(archiveBars('ATT&CK-referenser per dag',days.map(([k,v])=>[k,(v.technique_ids||[]).length])));
@@ -178,8 +178,8 @@ async function archiveDialog(r){
  if(!alive())return;body.replaceChildren();
  if(!result.ok||!validArchive(result.data)){body.append(panel('Arkiv ej tillgängligt',el('p','warn','Ingen verifierad arkivförteckning ännu. Kontrollera GitHub-körningen.'),btn('Visa senaste rapport',()=>reportDialog(r))));return}
  const index=result.data,mode=el('select'),date=el('select'),target=el('div');mode.setAttribute('aria-label','Rapportperiod');date.setAttribute('aria-label','Välj datum eller månad');
- for(const [key,name] of [['daily','Daglig rapport · senaste 30 dagarna'],['monthly','Månadsöversikt']]){let o=el('option','',name);o.value=key;mode.append(o)}
- const control=panel('Välj rapport',mode,date,el('p','muted','Senaste arkiverade dag: '+index.latest_day+' · Sverige · 30 dagar i detaljarkivet'));
+ for(const [key,name] of [['daily','Daglig rapport · aktuell månad'],['monthly','Månadsöversikt']]){let o=el('option','',name);o.value=key;mode.append(o)}
+ const control=panel('Välj rapport',mode,date,el('p','muted','Senaste arkiverade dag: '+index.latest_day+' · Sverige · '+(index.retention_policy==='calendar_month'?'Kalendermånad: '+index.days_in_month+' dagar':'Äldre arkivpolicy: 30 dagar')));
  body.append(control,target);let sequence=0;
  function fill(){date.replaceChildren();let keys=Object.keys(mode.value==='monthly'?index.monthly:index.daily).sort().reverse();for(const k of keys){let o=el('option','',k+(mode.value==='monthly'&&index.monthly[k].status==='in_progress'?' · pågående':''));o.value=k;date.append(o)}}
  async function show(){let token=++sequence,period=date.value,isMonthly=mode.value==='monthly';target.replaceChildren(el('p','','Hämtar '+period+'…'));if(!period){target.replaceChildren(el('p','muted','Inga rapporter i vald kategori.'));return}
