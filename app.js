@@ -42,7 +42,8 @@ async function openCredential(record,passphrase){
 }
 function savedCredential(){try{return localStorage.getItem(VAULT_ID)}catch{return null}}
 function forgetCredential(){localStorage.removeItem(VAULT_ID)}
-function passInput(label,auto='off'){let p=el('input');p.type='password';p.required=true;p.autocomplete=auto;p.autocapitalize='none';p.spellcheck=false;p.placeholder=label;p.setAttribute('aria-label',label);return p}
+function passInput(label,auto='off'){let p=el('input');p.type='password';p.required=true;p.autocomplete=auto;p.name=auto==='off'?'github-token':'password';p.autocapitalize='none';p.spellcheck=false;p.placeholder=label;p.setAttribute('aria-label',label);return p}
+function vaultAccount(){const input=el('input');input.type='text';input.name='username';input.autocomplete='username';input.value='app-factory-vault';input.autocapitalize='none';input.spellcheck=false;input.setAttribute('aria-label','Konto för Lösenord');return add(el('label'),el('span','','Konto för iPhone Lösenord'),input)}
 async function storeCredential(passphrase,confirmation,secret,write,gen){
   if(passphrase!==confirmation)throw Error('Lösenfraserna matchar inte.');
   if(!secret)throw Error('Anslut GitHub först.');
@@ -54,19 +55,19 @@ function lockApp(){logout(false);notice('Appen är låst. Lås upp med din löse
 function forgetAndLogout(){try{forgetCredential();logout(true)}catch{logout(false);notice('Kunde inte radera sparad anslutning. Rensa webbplatsdata i Safari.');go('settings')}}
 function unlockPanel(){
   const form=el('form'),pass=passInput('Lösenfras','current-password'),submit=el('button','primary','Lås upp'),msg=el('p');
-  submit.type='submit';form.append(pass,submit,msg);
+  submit.type='submit';form.append(vaultAccount(),pass,submit,msg);
   form.addEventListener('submit',async e=>{e.preventDefault();if(submit.disabled||state.busy)return;submit.disabled=true;const gen=state.generation;try{
     const c=await openCredential(savedCredential(),pass.value);pass.value='';
     if(gen!==state.generation)return;
     logout(false);token=c.token;state.connected=true;state.write=c.write;go('overview');await refresh();
   }catch(e){if(gen===state.generation)msg.textContent=e.message}finally{submit.disabled=false}});
-  return panel('Lås upp sparad anslutning',el('p','','Din token är krypterad på den här enheten. Ange din lösenfras i stället för GitHub-token.'),form,btn('Glöm sparad anslutning',()=>{if(confirm('Radera den sparade anslutningen från enheten?'))forgetAndLogout()}));
+  return panel('Lås upp sparad anslutning',el('p','','Din token är krypterad. Tryck i lösenordsfältet och välj Lösenord/Autofyll på iPhone. Välj posten app-factory-vault och bekräfta med Face ID om iOS begär det.'),form,btn('Glöm sparad anslutning',()=>{if(confirm('Radera den sparade anslutningen från enheten?'))forgetAndLogout()}));
 }
 function rememberPanel(){
   const form=el('form'),pass=passInput('Ny lösenfras (minst 12 tecken)','new-password'),again=passInput('Upprepa lösenfras','new-password'),submit=el('button','primary','Spara krypterad anslutning'),msg=el('p');
-  pass.minLength=again.minLength=12;submit.type='submit';form.append(pass,again,submit,msg);
+  pass.minLength=again.minLength=12;submit.type='submit';again.name='confirm-password';form.append(vaultAccount(),pass,again,submit,msg);
   form.addEventListener('submit',async e=>{e.preventDefault();if(submit.disabled||state.busy)return;submit.disabled=true;const gen=state.generation;try{await storeCredential(pass.value,again.value,token,state.write,gen);pass.value=again.value='';notice('Anslutningen har sparats krypterad på enheten.');render()}catch(e){msg.textContent=e.message}finally{submit.disabled=false}});
-  return panel(savedCredential()?'Byt lösenfras / sparad anslutning':'Kom ihåg anslutningen',el('p','','Frivilligt: spara din token krypterad med en unik, stark lösenfras. Vid nästa start låser du upp med lösenfrasen. Använd inte en kort PIN-kod.'),form);
+  return panel(savedCredential()?'Byt lösenfras / sparad anslutning':'Kom ihåg anslutningen',el('p','','Spara din token med en stark, unik lösenfras. Spara sedan lösenfrasen i iPhone Lösenord under pilotens.github.io, användarnamn app-factory-vault. Om iOS inte erbjuder att spara automatiskt kan du lägga till posten manuellt.'),form);
 }
 
 const labels={overview:['Produktöversikt','Alla dina appar på ett ställe.'],pipeline:['Pipeline','Byggen, tester och senaste Actions-resultat.'],security:['Säkerhetscenter','Säkerhetslarm och synliga kontroller.'],issues:['Utvecklingsuppdrag','Backlog, pull requests och AI-uppdrag.'],settings:['GitHub-anslutning','Anslut din portfölj med begränsad behörighet.']};
@@ -85,14 +86,14 @@ function settings(root){
     root.append(panel('GitHub-konto',el('p','','Ansluten som '+(state.owner||'GitHub-användare')+'.'),add(el('div','buttons'),btn(savedCredential()?'Lås appen':'Koppla från',()=>savedCredential()?lockApp():logout(true)),btn('Glöm anslutningen',()=>{if(confirm('Koppla från och radera eventuell sparad token?'))forgetAndLogout()}))),rememberPanel());
   }else{
     const form=el('form'),input=passInput('Fine-grained GitHub token'),write=el('input'),remember=el('input'),pass=passInput('Ny lösenfras (minst 12 tecken)','new-password'),again=passInput('Upprepa lösenfras','new-password'),fields=el('div'),msg=el('p'),submit=el('button','primary','Anslut och synkronisera');
-    write.type=remember.type='checkbox';pass.minLength=again.minLength=12;pass.disabled=again.disabled=true;fields.hidden=true;fields.append(pass,again);submit.type='submit';submit.disabled=state.busy;
+    write.type=remember.type='checkbox';pass.minLength=again.minLength=12;pass.disabled=again.disabled=true;fields.hidden=true;again.name='confirm-password';fields.append(pass,again);submit.type='submit';submit.disabled=state.busy;
     remember.addEventListener('change',()=>{fields.hidden=!remember.checked;pass.disabled=again.disabled=!remember.checked});
     form.append(add(el('label'),el('span','','GitHub token'),input),add(el('label','check'),write,el('span','','Tillåt skapande av issues')),add(el('label','check'),remember,el('span','','Kom ihåg anslutningen (krypterad)')),fields,submit,msg);
     form.addEventListener('submit',async e=>{e.preventDefault();if(state.busy||submit.disabled||!input.value.trim())return;
       if(remember.checked&&(pass.value.length<12||pass.value!==again.value)){msg.textContent='Ange en matchande lösenfras på minst 12 tecken.';return}
       submit.disabled=true;const secret=input.value.trim(),save=remember.checked,p=pass.value,p2=again.value,canWrite=write.checked;input.value=pass.value=again.value='';
       logout(false);const gen=state.generation;token=secret;state.connected=true;state.write=canWrite;go('overview');await refresh();
-      if(gen===state.generation&&state.connected&&save){try{await storeCredential(p,p2,secret,canWrite,gen);notice('Ansluten. Token sparad krypterad.')}catch(e){if(gen===state.generation)notice('Ansluten, men kunde inte spara: '+e.message)}render()}
+      if(gen===state.generation&&state.connected&&save){try{await storeCredential(p,p2,secret,canWrite,gen);notice('Ansluten. Token sparad krypterad. Spara lösenfrasen i iPhone Lösenord under pilotens.github.io (app-factory-vault).')}catch(e){if(gen===state.generation)notice('Ansluten, men kunde inte spara: '+e.message)}render()}
     });
     root.append(panel(savedCredential()?'Anslut med ny token':'GitHub-konto',el('p','','Anslut direkt till GitHub utan en mellanserver.'),form,add(el('div','buttons'),link('Skapa fine-grained token ↗','https://github.com/settings/personal-access-tokens/new')),el('p','','Ge endast läsbehörighet för Actions, Issues, Pull requests och relevanta säkerhetslarm. Issues: write endast vid behov.')));
   }
