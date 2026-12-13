@@ -73,3 +73,7 @@ The unified Intelligence Graph displays IOC candidates, official ATT&CK referenc
 ## Personal Operations v3.1
 
 Cyber Intelligence includes a period-selectable CTI dashboard with daily archived reports (rolling 30 Swedish calendar days) and monthly summaries. Historical graphs read the selected snapshot, not the current graph. Analyst reports are loaded separately and visibly marked if missing or based on another run. Scheduled collector and ChatGPT tasks use existing private GitHub and Notion connections.
+
+## Personal Operations v3.2
+
+Daily detail uses the actual current Stockholm calendar month (28–31 days), not rolling 30 days. Monthly reports are retained and selected separately. During migration, older archive indexes remain readable and display their actual policy.
