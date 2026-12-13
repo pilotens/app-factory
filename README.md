@@ -12,7 +12,7 @@ Mobile-first GitHub product control center. No server, npm installation or exter
 
 Create a fine-grained personal access token in your own GitHub account. Limit it to repositories you want to manage. Grant Actions read, Issues read, Pull requests read, and relevant security alert read permissions as needed; Issues write is optional. Metadata read is normally granted automatically. Never grant repository contents write or administrative permissions for this app.
 
-Use only a trusted deployment, a short token expiry, and 2FA on GitHub. Tokens and live repository data are held in memory only, not persisted by the app. A compromised deployment could still access a session token. Disconnect after use and revoke any exposed token. Never commit tokens, private repository metadata, or real API responses to this public repository.
+Use only a trusted deployment, a short token expiry, and 2FA on GitHub. Live repository data is held in memory only. An optional encrypted credential vault stores the token and issue-write preference in browser storage using AES-256-GCM and PBKDF2-SHA256 (600,000 iterations, random salt and IV). A strong unique passphrase of at least 12 characters is required to unlock on every new session. The passphrase is never stored. Use Lock to preserve the vault, or Forget connection to remove it. GitHub Pages projects on the same host share an origin; use a strong passphrase and limited token scopes. Browser storage may be cleared by iOS. A compromised deployment could still access a session token. Disconnect after use and revoke any exposed token. Never commit tokens, private repository metadata, or real API responses to this public repository.
 
 ## Scope
 
