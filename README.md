@@ -33,3 +33,7 @@ Eight independent domains plus an unclassified inbox. Registry preferences are l
 ## Personal Operations v2.1
 
 Favorite apps are shown on the home screen. Configure a normal HTTPS launch URL (no userinfo, query or fragment) to open the deployed application directly. URLs and favorite flags are kept as device-local preferences alongside category IDs; never enter credentials or sensitive links. Domain cards show active repositories and latest observed unsuccessful workflows, not service availability. CTI reports can be opened from home and Data & AI; optional integration status is read from the report itself. No additional external service is contacted by the dashboard.
+
+## Personal Operations v2.2
+
+Data & AI includes a read-only CTI connection check that dispatches the private CTI repository's `cti-integration-check.yml` on main. Actions write is required for dispatch; the actual check reads Notion schema and OpenAI model metadata, never writes pages or generates content. Its last run is shown separately from collection results. GitHub worker credentials are distinct from ChatGPT app connections. Set them in the private CTI repository only. Settings includes an in-place reload control. GitHub Pages address, manifest identity and existing vault/registry storage keys are preserved; normal deployments do not require reinstalling the web app. Reloading ends the active in-memory session.
