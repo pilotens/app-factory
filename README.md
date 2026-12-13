@@ -49,3 +49,7 @@ The CTI run button explicitly requests public mode. This mode collects CISA KEV 
 ## Personal Operations v2.5
 
 CTI displays independent source status, additional intelligence observations, and available CVSS/EPSS enrichment. GitHub collects public metadata only; analysis and Notion sync take place through ChatGPT's connected apps. Data & AI provides a copyable analysis prompt, not an automatic API call. No OpenAI/Notion API keys are needed. Existing installation and storage keys remain unchanged.
+
+## Personal Operations v2.6
+
+Cyber Intelligence now includes an editable prompt composer with scoped templates, explicit opt-in to publish results to Notion and App Factory, and clipboard handoff to ChatGPT. An optional ordinary ChatGPT conversation URL is saved locally per GitHub account; prompt text is kept only in the active app session and cleared on logout. The app does not send prompts via an undocumented URL or automatically submit messages into ChatGPT. Paste and send in ChatGPT; connector availability depends on the selected conversation. No API key, new installation or external prompt storage is required.
