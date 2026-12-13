@@ -69,3 +69,7 @@ CTI displays Talkback-first discovery, four complementary aggregators, candidate
 ## Personal Operations v3.0
 
 The unified Intelligence Graph displays IOC candidates, official ATT&CK references and behavior hypotheses, group mentions, and historical source observations from the private CTI repository. Filter and drill down to document evidence. No automated blocking, attribution or external reputation claims. No new installation or AI credentials.
+
+## Personal Operations v3.1
+
+Cyber Intelligence includes a period-selectable CTI dashboard with daily archived reports (rolling 30 Swedish calendar days) and monthly summaries. Historical graphs read the selected snapshot, not the current graph. Analyst reports are loaded separately and visibly marked if missing or based on another run. Scheduled collector and ChatGPT tasks use existing private GitHub and Notion connections.
