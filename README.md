@@ -41,3 +41,7 @@ Data & AI includes a read-only CTI connection check that dispatches the private 
 ## Personal Operations v2.3
 
 The CTI report screen reads the automated `cti-results` report and the distinct, manually curated `reports/chatgpt-latest.json` on private CTI main, with separate provenance and statuses. The manual report can contain private Notion navigation links (only exact HTTPS app.notion.com page URLs). The public app never embeds workspace IDs, private data, or Notion credentials. The mobile token needs Contents read on CTI. Notion and GitHub worker access are separate; manual imports do not bypass the production activation gate.
+
+## Personal Operations v2.4
+
+The CTI run button explicitly requests public mode. This mode collects CISA KEV and writes a private report without Notion or OpenAI credentials. External enrichment remains separately gated in the CTI repository. Disabled external providers are expected in public mode, not failed integrations. The original installation and storage keys remain unchanged.
