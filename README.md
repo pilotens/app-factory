@@ -57,3 +57,7 @@ Cyber Intelligence now includes an editable prompt composer with scoped template
 ## Personal Operations v2.7
 
 Cyber prompt composer remains visible even if the mobile GitHub token cannot access private CTI. The app probes the authenticated CTI repository directly when absent from the returned list, never bypasses permissions, and provides a diagnostic if it is unavailable. The Cyber view includes CTI even if local categorization differs. A same-origin public version.json check shows when a newer deployment exists; reloading is explicit and preserves the vault. Syncing data is distinct from updating app code.
+
+## Personal Operations v2.8
+
+CTI shows KEV and EPSS dates separately, catalog quality, evidence retrieval status and explicit reference correlation from the private evidence index. Individual analyst reviews are clearly separated from automated extraction. No prompt API keys or new installation.
