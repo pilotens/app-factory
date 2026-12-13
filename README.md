@@ -12,7 +12,7 @@ Mobile-first GitHub product control center. No server, npm installation or exter
 
 Create a fine-grained personal access token in your own GitHub account. Limit it to repositories you want to manage. Grant Actions read, Issues read, Pull requests read, and relevant security alert read permissions as needed; Issues write is optional. Metadata read is normally granted automatically. Never grant repository contents write or administrative permissions for this app.
 
-Use only a trusted deployment, a short token expiry, and 2FA on GitHub. Tokens and live repository data are held in memory only, not persisted by the app. A compromised deployment could still access a session token. Disconnect after use and revoke any exposed token. Never commit tokens, private repository metadata, or real API responses to this public repository.
+Use only a trusted deployment, a short token expiry, and 2FA on GitHub. Live repository data is held in memory only. An optional encrypted credential vault stores the token and issue-write preference in browser storage using AES-256-GCM and PBKDF2-SHA256 (600,000 iterations, random salt and IV). A strong unique passphrase of at least 12 characters is required to unlock on every new session. The passphrase is never stored. Use Lock to preserve the vault, or Forget connection to remove it. GitHub Pages projects on the same host share an origin; use a strong passphrase and limited token scopes. Browser storage may be cleared by iOS. A compromised deployment could still access a session token. Disconnect after use and revoke any exposed token. Never commit tokens, private repository metadata, or real API responses to this public repository.
 
 ## Scope
 
@@ -21,3 +21,7 @@ Portfolio listing, latest Actions runs, per-repository alerts/rulesets where API
 ## Validation
 
 The workflow checks JavaScript syntax, parses the manifest, verifies referenced files, and publishes only from main. Physical iPhone and authenticated live API tests are not covered by this workflow.
+
+### iPhone Passwords / Face ID
+
+After saving an encrypted connection, add a credential in Apple Passwords for `https://pilotens.github.io/app-factory/`, username `app-factory-vault`, password your vault passphrase (not the GitHub PAT). When unlocking, use Password AutoFill and authenticate via Face ID if prompted. Automatic save prompts and standalone PWA AutoFill behavior depend on iOS; manual entry in Passwords is the fallback. This is Password AutoFill, not a native biometric or passkey integration.

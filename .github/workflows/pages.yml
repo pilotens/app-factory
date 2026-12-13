@@ -21,6 +21,7 @@ jobs:
       - name: Validate JavaScript and PWA assets
         run: |
           node --check app.js
+          node --test tests/credential-vault.test.cjs
           node -e "const fs=require('node:fs');const m=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));for(const p of ['index.html','app.css','app.js',...m.icons.map(i=>i.src)])if(!fs.existsSync(p))throw Error('Missing '+p)"
       - name: Stage public assets only
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
