@@ -66,15 +66,31 @@ async function operationDialog(r){
  if(r.private&&r.name.toLowerCase()==='cti')body.append(panel('CTI-resultat',el('p','','Läs senaste strukturerade rapport från det privata CTI-repositoryt. Kräver Contents: read.'),btn('Hämta rapport',()=>loadCtiReport(r,gen,id,body))));
 }
 async function reportDialog(r){const d=$('#detail'),body=$('#detailbody'),gen=state.generation,id=++state.detail;$('#detailtitle').textContent='CTI · Underrättelser';body.replaceChildren(el('p','','Hämtar rapport…'));if(!d.open)d.showModal();await loadCtiReport(r,gen,id,body,true)}
+function notionReportLink(value,label){
+ try{const u=new URL(String(value));if(u.protocol!=='https:'||u.hostname!=='app.notion.com'||u.username||u.password||u.port||u.search||u.hash||!/^\/p\/[a-f0-9]{32}$/i.test(u.pathname))return null;let a=el('a','launch-link',label+' ↗');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a}catch{return null}
+}
+function validCtiReport(x){return !!x&&x.schema==='cti.report.v1'&&Array.isArray(x.items)&&x.items.length<=1000&&x.items.every(i=>i&&typeof i==='object')&&typeof x.generated_at==='string'&&Number.isFinite(Date.parse(x.generated_at))}
+async function readCtiReport(r,gen,manual){
+ let path=manual?'/contents/reports/chatgpt-latest.json?ref=main':'/contents/reports/latest.json?ref=cti-results';
+ let x=(await gh(ep(state.owner,r.name)+path,undefined,gen)).data;if(x.encoding!=='base64'||x.size>500000)throw Error('Rapporten har oväntat format');let v=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(x.content.replace(/\s/g,'')),c=>c.charCodeAt(0))));if(!validCtiReport(v))throw Error('Rapportformat stöds inte');return v
+}
 async function loadCtiReport(r,gen,id,body,replace=false){
- const result=await attempt(async()=>{let x=(await gh(ep(state.owner,r.name)+'/contents/reports/latest.json?ref=cti-results',undefined,gen)).data;if(x.encoding!=='base64'||x.size>500000)throw Error('Rapporten har oväntat format');return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(x.content.replace(/\s/g,'')),c=>c.charCodeAt(0))))});
+ if(!r.private||r.name.toLowerCase()!=='cti')return;
+ const [manual,worker]=await Promise.all([attempt(()=>readCtiReport(r,gen,true)),attempt(()=>readCtiReport(r,gen,false))]);
  if(gen!==state.generation||id!==state.detail||!$('#detail').open)return;
- if(replace)body.replaceChildren();if(!result.ok){body.append(panel('Rapport inte tillgänglig',el('p','warn',result.error+' – kör CTI först och kontrollera Contents: read.')));return}
- let x=result.data;if(x.schema!=='cti.report.v1'||!Array.isArray(x.items)){body.append(panel('Rapportformat stöds inte'));return}
- let p=panel('Senaste CTI-rapport',el('p','',String(x.generated_at||'Okänt datum')),metric('Observationer',x.items.length),el('p','',String(x.summary||'Ingen sammanfattning')));
- const stats=x.integrations&&typeof x.integrations==='object'?x.integrations:{};for(const [key,value] of Object.entries(stats)){if(typeof value==='string'||typeof value==='boolean')p.append(row(key,'Senaste rapportens integrationsstatus',el('span','tag',String(value))))}
- p.append(el('p','','Rapporten är inte en liveindikator för nya hot. Kontrollera tidsstämpeln.'));
- for(const item of x.items.slice(0,40)){let a=el('a','','Källa ↗');try{let u=new URL(item.url);if(u.protocol==='https:'){a.href=u.href;a.target='_blank';a.rel='noopener noreferrer'}}catch{}p.append(row(String(item.title||item.id),String(item.description||'').slice(0,300),a))}body.append(p);
+ if(replace)body.replaceChildren();
+ const hub=manual.ok?manual.data.links||{}:{};
+ const links=el('div','buttons');for(const [k,l] of [['notion_hub','Notion-nav'],['notion_feed','CTI-databas'],['notion_analysis','AI-analys']]){let a=notionReportLink(hub[k],l);if(a)links.append(a)}if(links.childElementCount)body.append(panel('Notion',el('p','','Privata länkar hämtas autentiserat från CTI. Notion kräver egen inloggning.'),links));
+ const candidates=[{result:manual,label:'ChatGPT · manuell import'},{result:worker,label:'GitHub · automatisk rapport'}];
+ if(!manual.ok&&!worker.ok){body.append(panel('Rapport inte tillgänglig',el('p','warn','Manuell rapport: '+manual.error+' · GitHub-rapport: '+worker.error+' · kontrollera Contents: read.')));return}
+ for(const {result,label} of candidates){if(!result.ok){body.append(panel(label,el('p','muted','Ingen läsbar rapport: '+result.error)));continue}
+ let x=result.data;let p=panel(label,el('p','',x.generated_at),add(el('div','metrics'),metric('Visade poster',x.items.length),metric('Totalt',Number.isFinite(x.total)?x.total:x.items.length),metric('Känd ransomware',x.items.filter(i=>i.ransomware===true).length)),el('p','',String(x.summary||'Ingen sammanfattning')));
+ const stats=x.integrations&&typeof x.integrations==='object'?x.integrations:{};for(const [key,value] of Object.entries(stats)){if(typeof value==='string'||typeof value==='boolean')p.append(row(key,'Rapportens integrationsstatus',el('span','tag',String(value))))}
+ if(x.vendor_counts&&typeof x.vendor_counts==='object'){let bars=el('div','report-bars');const entries=Object.entries(x.vendor_counts).filter(([k,v])=>Number.isFinite(v)&&v>0).sort((a,b)=>b[1]-a[1]).slice(0,8);for(const [vendor,count] of entries){let meter=el('meter');meter.min=0;meter.max=Math.max(...entries.map(e=>e[1]));meter.value=count;meter.setAttribute('aria-label',vendor);bars.append(row(vendor,String(count),meter))}p.append(bars)}
+ p.append(el('p','','KEV-tillägg är inte incidentdatum. Kontrollera rapportdatum och egen exponering.'));
+ const details=el('details');details.append(el('summary','','Visa samtliga '+x.items.length+' observationer'));
+ for(const item of x.items.slice(0,100)){let a=el('a','','Källa ↗');try{let u=new URL(item.url);if(u.protocol==='https:'&&u.hostname==='nvd.nist.gov'){a.href=u.href;a.target='_blank';a.rel='noopener noreferrer'}}catch{}details.append(row(String(item.title||item.id),String(item.description||'').slice(0,300),a))}p.append(details);body.append(p);
+ }
 }
 // Provider checks are read-only jobs in the existing private CTI repository.
 const CHECK_WORKFLOW='cti-integration-check.yml';
@@ -97,6 +113,6 @@ function integrations(root){
  root.append(panel('Data & AI',el('p','','Varje område har egna dataflöden. Inga Notion- eller OpenAI-nycklar ska anges i denna publika webbapp.')));
  if(!state.connected){root.append(promptConnect());return}
  const cti=state.repos.find(eligibleIntegrationRepo);
- if(cti){root.append(panel('Cyber Intelligence · CTI',el('p','','Kontrollera anslutningarna separat från insamlingen. Den senaste rapporten visar faktiska resultat av genomförda dataflöden.'),add(el('div','buttons'),btn('Anslutningskontroll',()=>integrationDialog(cti),'primary'),btn('Visa rapport',()=>reportDialog(cti)),btn('Drift',()=>operationDialog(cti)))))}
+ if(cti){root.append(panel('Cyber Intelligence · CTI',el('p','','Öppna verifierad ChatGPT-import, privat GitHub-rapport och Notion-länkar. Anslutningskontroll för automatisk drift hanteras separat.'),add(el('div','buttons'),btn('Anslutningskontroll',()=>integrationDialog(cti),'primary'),btn('Visa rapport',()=>reportDialog(cti)),btn('Drift',()=>operationDialog(cti)))))}
  root.append(panel('Övriga integrationsprofiler',...DOMAIN_LIST.filter(d=>d[0]!=='unclassified'&&d[0]!=='cyber').map(d=>row(d[1],domainRepos(d[0]).length+' registrerade appar · inga automatiska dataöverföringar',el('span','tag','Ej ansluten')))));
 }
