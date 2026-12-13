@@ -97,7 +97,7 @@ function settings(root){
     });
     root.append(panel(savedCredential()?'Anslut med ny token':'GitHub-konto',el('p','','Anslut direkt till GitHub utan en mellanserver.'),form,add(el('div','buttons'),link('Skapa fine-grained token ↗','https://github.com/settings/personal-access-tokens/new')),el('p','','Actions: read för övervakning; Actions: write endast för godkända manuella körningar. Contents: read för privata rapporter. Issues: write endast vid behov.')));
   }
-  root.append(panel('Appversion 2.9',el('p','','Uppdateringar publiceras på samma appadress. Behåll ikonen på hemskärmen. Sparad krypterad anslutning och lokala inställningar bevaras normalt.'),btn('Hämta senaste appversion',reloadLatest),btn('Kontrollera publicerad version',()=>checkAppVersion(true))));
+  root.append(panel('Appversion 3.0',el('p','','Uppdateringar publiceras på samma appadress. Behåll ikonen på hemskärmen. Sparad krypterad anslutning och lokala inställningar bevaras normalt.'),btn('Hämta senaste appversion',reloadLatest),btn('Kontrollera publicerad version',()=>checkAppVersion(true))));
   root.append(panel('Säkerhet',el('p','','Token i aktiv session och privata API-svar hålls i minnet. Om du väljer Kom ihåg lagras endast krypterad token och skrivval i webbplatsdata (AES-256-GCM, lösenfrasbaserad PBKDF2). Ingen lösenfras sparas. Webbplatskod som komprometteras kan ändå komma åt en upplåst session. GitHub Pages-projekt på samma värd delar webbursprung; använd en stark, unik lösenfras, kort tokenlivslängd och begränsade behörigheter.')),panel('Installera på iPhone',el('p','','Öppna adressen i Safari. Välj Dela → Lägg till på hemskärmen. Live-data kräver internet. Safari kan rensa webbplatsdata; då behövs token igen.')));
 }
 function render(){const [title,sub]=labels[state.view];$('#heading').textContent=title;$('#subtitle').textContent=sub;$('#account').textContent=state.owner?'GITHUB / '+state.owner.toUpperCase():'GITHUB CONTROL CENTER';document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.view===state.view);if(b.dataset.view===state.view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});$('#refresh').disabled=state.busy;let root=$('#content');root.replaceChildren();({home,domains,operations,integrations,overview,pipeline,security,issues,settings})[state.view](root);if(state.connected&&state.updated)root.append(el('p','section','Synkroniserad '+new Date(state.updated).toLocaleString('sv-SE')+(state.partial?' · Begränsad lista':'')))}
@@ -115,7 +115,7 @@ document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()
 $('#refresh').addEventListener('click',refresh);$('#close').addEventListener('click',()=>$('#detail').close());$('#detail').addEventListener('close',()=>{state.detail++;$('#detailbody').replaceChildren()});if(savedCredential())state.view='settings';render();
 
 // Check the public deployment independently of GitHub data synchronization.
-const APP_VERSION='2.9';
+const APP_VERSION='3.0';
 function reloadLatest(){if(confirm('Ladda om originalappen? En aktiv session avslutas; din sparade krypterade anslutning bevaras.')){const u=new URL(location.href);u.searchParams.set('refresh',String(Date.now()));location.replace(u.href)}}
 function newerVersion(a,b){const p=String(a).split('.').map(Number),q=String(b).split('.').map(Number);if(!/^\d+\.\d+(?:\.\d+)?$/.test(String(a)))return false;for(let i=0;i<Math.max(p.length,q.length);i++){const d=(p[i]||0)-(q[i]||0);if(d!==0)return d>0}return false}
 let versionChecking=false;

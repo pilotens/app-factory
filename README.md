@@ -65,3 +65,7 @@ CTI shows KEV and EPSS dates separately, catalog quality, evidence retrieval sta
 ## Personal Operations v2.9
 
 CTI displays Talkback-first discovery, four complementary aggregators, candidate provenance, source status and deterministic review queue. Unknown dates remain unknown; discovery is not independent confirmation. No changes to app identity or storage.
+
+## Personal Operations v3.0
+
+The unified Intelligence Graph displays IOC candidates, official ATT&CK references and behavior hypotheses, group mentions, and historical source observations from the private CTI repository. Filter and drill down to document evidence. No automated blocking, attribution or external reputation claims. No new installation or AI credentials.
