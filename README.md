@@ -45,3 +45,7 @@ The CTI report screen reads the automated `cti-results` report and the distinct,
 ## Personal Operations v2.4
 
 The CTI run button explicitly requests public mode. This mode collects CISA KEV and writes a private report without Notion or OpenAI credentials. External enrichment remains separately gated in the CTI repository. Disabled external providers are expected in public mode, not failed integrations. The original installation and storage keys remain unchanged.
+
+## Personal Operations v2.5
+
+CTI displays independent source status, additional intelligence observations, and available CVSS/EPSS enrichment. GitHub collects public metadata only; analysis and Notion sync take place through ChatGPT's connected apps. Data & AI provides a copyable analysis prompt, not an automatic API call. No OpenAI/Notion API keys are needed. Existing installation and storage keys remain unchanged.
