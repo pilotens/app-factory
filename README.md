@@ -21,3 +21,7 @@ Portfolio listing, latest Actions runs, per-repository alerts/rulesets where API
 ## Validation
 
 The workflow checks JavaScript syntax, parses the manifest, verifies referenced files, and publishes only from main. Physical iPhone and authenticated live API tests are not covered by this workflow.
+
+### iPhone Passwords / Face ID
+
+After saving an encrypted connection, add a credential in Apple Passwords for `https://pilotens.github.io/app-factory/`, username `app-factory-vault`, password your vault passphrase (not the GitHub PAT). When unlocking, use Password AutoFill and authenticate via Face ID if prompted. Automatic save prompts and standalone PWA AutoFill behavior depend on iOS; manual entry in Passwords is the fallback. This is Password AutoFill, not a native biometric or passkey integration.
