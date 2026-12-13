@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('operations.js','utf8');
 const ctx=vm.createContext({URL});
-vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validChatTarget,buildCyberPrompt}',ctx);
+vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validDiscovery,validChatTarget,buildCyberPrompt}',ctx);
 const h=ctx.helpers;
 const json=x=>JSON.parse(JSON.stringify(x));
 test('known domains and unknown projects',()=>{assert.deepEqual(json(h.defaultDomains('CTI')),['cyber']);assert.deepEqual(json(h.defaultDomains('Custombuild')),['products']);assert.deepEqual(json(h.defaultDomains('traceless')),['cyber','products']);assert.deepEqual(json(h.defaultDomains('new-game')),['unclassified'])});
@@ -24,3 +24,5 @@ test('chat handoff permits only normal ChatGPT conversation URLs without prompts
 test('Cyber prompt rendering does not require repository access',()=>{assert.match(source,/if\(selectedDomain==='cyber'\)\{[^}]*root\.append\(cyberPromptPanel\(cti\)\)/);assert.match(source,/function ctiAccessPanel\(/)});
 
 test('evidence schema is bounded and rejects malformed rows',()=>{assert.equal(h.validEvidence({schema:'cti.evidence.v1',documents:[{id:'a'}],cve_correlations:[]}),true);assert.equal(h.validEvidence({schema:'cti.evidence.v1',documents:[null],cve_correlations:[]}),false);assert.equal(h.validEvidence({schema:'cti.evidence.v1',documents:Array(151).fill({}),cve_correlations:[]}),false)});
+
+test('discovery schema bounds candidate list',()=>{assert.equal(h.validDiscovery({schema:'cti.discovery.v1',sources:[],candidates:[]}),true);assert.equal(h.validDiscovery({schema:'cti.discovery.v1',sources:[],candidates:Array(401).fill({})}),false);assert.equal(h.validDiscovery({schema:'other',sources:[],candidates:[]}),false)});
