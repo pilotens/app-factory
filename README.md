@@ -37,3 +37,7 @@ Favorite apps are shown on the home screen. Configure a normal HTTPS launch URL 
 ## Personal Operations v2.2
 
 Data & AI includes a read-only CTI connection check that dispatches the private CTI repository's `cti-integration-check.yml` on main. Actions write is required for dispatch; the actual check reads Notion schema and OpenAI model metadata, never writes pages or generates content. Its last run is shown separately from collection results. GitHub worker credentials are distinct from ChatGPT app connections. Set them in the private CTI repository only. Settings includes an in-place reload control. GitHub Pages address, manifest identity and existing vault/registry storage keys are preserved; normal deployments do not require reinstalling the web app. Reloading ends the active in-memory session.
+
+## Personal Operations v2.3
+
+The CTI report screen reads the automated `cti-results` report and the distinct, manually curated `reports/chatgpt-latest.json` on private CTI main, with separate provenance and statuses. The manual report can contain private Notion navigation links (only exact HTTPS app.notion.com page URLs). The public app never embeds workspace IDs, private data, or Notion credentials. The mobile token needs Contents read on CTI. Notion and GitHub worker access are separate; manual imports do not bypass the production activation gate.
