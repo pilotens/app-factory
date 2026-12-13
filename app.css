@@ -6,3 +6,5 @@
 .report-bars meter{width:100%;max-width:145px;accent-color:#5eead4}.panel details{margin-top:12px}.panel summary{cursor:pointer;padding:12px 0;font-weight:650}
 
 .prompt-templates{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}.prompt-templates button{font-size:13px;padding:8px 10px}.cyber-prompt{min-height:145px}.prompt-actions>*{flex:1;min-width:130px;text-align:center}.prompt-feedback{margin:8px 0;overflow-wrap:anywhere}.prompt-settings input{margin:8px 0}.prompt-settings button{width:100%}.prompt-preview{min-height:180px}.cyber-prompt:focus-visible, .prompt-preview:focus-visible{outline:2px solid var(--cyan)}
+
+#app-update[hidden]{display:none}#app-update button{margin-top:8px;width:100%}
