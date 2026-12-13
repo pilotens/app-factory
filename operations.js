@@ -76,10 +76,27 @@ async function loadCtiReport(r,gen,id,body,replace=false){
  p.append(el('p','','Rapporten är inte en liveindikator för nya hot. Kontrollera tidsstämpeln.'));
  for(const item of x.items.slice(0,40)){let a=el('a','','Källa ↗');try{let u=new URL(item.url);if(u.protocol==='https:'){a.href=u.href;a.target='_blank';a.rel='noopener noreferrer'}}catch{}p.append(row(String(item.title||item.id),String(item.description||'').slice(0,300),a))}body.append(p);
 }
+// Provider checks are read-only jobs in the existing private CTI repository.
+const CHECK_WORKFLOW='cti-integration-check.yml';
+function eligibleIntegrationRepo(r){return r&&r.private===true&&!r.archived&&String(r.name).toLowerCase()==='cti'&&r.default_branch==='main'}
+function providerCheckLabel(job){if(!job)return ['muted','Ej verifierad'];if(job.status!=='completed')return ['warn','Pågår'];if(job.conclusion==='success')return ['good','Läsåtkomst verifierad'];if(job.conclusion==='skipped'||job.conclusion==='cancelled')return ['muted','Ej slutförd'];return ['warn','Kontrollera konfiguration']}
+async function integrationDialog(r){
+ if(!eligibleIntegrationRepo(r)||!state.connected)return;
+ const d=$('#detail'),body=$('#detailbody'),gen=state.generation,id=++state.detail,base=ep(state.owner,r.name);
+ $('#detailtitle').textContent='CTI · Anslutningskontroll';body.replaceChildren(el('p','','Hämtar senaste kontroll…'));if(!d.open)d.showModal();
+ const result=await attempt(async()=>{let x=(await gh(base+'/actions/workflows/'+CHECK_WORKFLOW+'/runs?event=workflow_dispatch&branch=main&per_page=1',undefined,gen)).data;let run=x.workflow_runs?.[0]||null;if(!run)return {run:null,jobs:[]};let jobs=(await gh(base+'/actions/runs/'+encodeURIComponent(run.id)+'/jobs?per_page=50',undefined,gen)).data.jobs||[];return {run,jobs}});
+ if(gen!==state.generation||id!==state.detail||!d.open)return;
+ body.replaceChildren();
+ let p=panel('Anslutningsstatus',el('p','','Kontrollen verifierar läsbehörighet och rätt Notion-schema respektive åtkomst till vald OpenAI-modell. Den skriver inte till Notion och genererar ingen AI-text.'));
+ if(result.ok){const {run,jobs}=result.data;for(const [name,label] of [['Notion read access and schema','Notion'],['OpenAI model access','OpenAI']]){const job=jobs.find(j=>j.name===name);const [cls,txt]=providerCheckLabel(job);p.append(row(label,txt,el('span',cls,job?.conclusion||job?.status||'–')))}if(run){p.append(el('p','','Senaste kontroll: '+new Date(run.created_at).toLocaleString('sv-SE')),link('Körningslogg och felorsak ↗',run.html_url))}else p.append(el('p','','Ingen manuell kontroll har körts ännu.'))}else p.append(el('p','warn',result.error+' · kontrollera Actions: read eller om workflow har publicerats.'));
+ const b=btn('Testa anslutningar',async()=>{if(!confirm('Starta en läsande kontroll av konfigurerade Notion- och OpenAI-anslutningar i privata CTI?'))return;b.disabled=true;try{await gh(base+'/actions/workflows/'+CHECK_WORKFLOW+'/dispatches',{ref:'main'},gen);if(gen!==state.generation||id!==state.detail||!d.open)return;body.append(panel('Begäran skickad',el('p','','GitHub accepterade kontrollen. Tryck Uppdatera status för att se resultatet.')))}catch(e){if(gen===state.generation&&id===state.detail&&d.open)body.append(el('p','warn',e.message+' · Actions: write krävs för att starta kontrollen.'))}finally{b.disabled=false}},'primary');
+ p.append(add(el('div','buttons'),b,btn('Uppdatera status',()=>integrationDialog(r))));body.append(p);
+ body.append(panel('Konfigurera i privata CTI',el('p','','Anslutning i ChatGPT och GitHubs serverbaserade körningar har separata behörigheter. Ange inga nycklar här.'),row('Notion','Secret NOTION_TOKEN · Variable NOTION_DATA_SOURCE_ID'),row('OpenAI','Secret OPENAI_API_KEY · Variable OPENAI_MODEL'),row('Produktionsspärr','CTI_ENABLED=true först efter att det äldre credential-ärendet är hanterat.'),add(el('div','buttons'),link('Secrets ↗',r.html_url+'/settings/secrets/actions'),link('Variables ↗',r.html_url+'/settings/variables/actions'),link('Säkerhetsärende ↗',r.html_url+'/issues/2'),link('Guide ↗',r.html_url+'/blob/main/CTI-OPERATIONS.md'))));
+}
 function integrations(root){
  root.append(panel('Data & AI',el('p','','Varje område har egna dataflöden. Inga Notion- eller OpenAI-nycklar ska anges i denna publika webbapp.')));
  if(!state.connected){root.append(promptConnect());return}
- const cti=state.repos.find(r=>r.private&&r.name.toLowerCase()==='cti');
- if(cti){root.append(panel('Cyber Intelligence · CTI',el('p','','Privat rapportläsning är implementerad. Externa integrationer och liveinsamling kräver konfiguration i det privata repositoryt.'),add(el('div','buttons'),btn('Visa senaste rapport',()=>reportDialog(cti),'primary'),btn('Drift',()=>operationDialog(cti)),link('Konfigurationsguide ↗',cti.html_url+'/blob/main/CTI-OPERATIONS.md'),link('Actions-inställningar ↗',cti.html_url+'/settings/secrets/actions'))))}
+ const cti=state.repos.find(eligibleIntegrationRepo);
+ if(cti){root.append(panel('Cyber Intelligence · CTI',el('p','','Kontrollera anslutningarna separat från insamlingen. Den senaste rapporten visar faktiska resultat av genomförda dataflöden.'),add(el('div','buttons'),btn('Anslutningskontroll',()=>integrationDialog(cti),'primary'),btn('Visa rapport',()=>reportDialog(cti)),btn('Drift',()=>operationDialog(cti)))))}
  root.append(panel('Övriga integrationsprofiler',...DOMAIN_LIST.filter(d=>d[0]!=='unclassified'&&d[0]!=='cyber').map(d=>row(d[1],domainRepos(d[0]).length+' registrerade appar · inga automatiska dataöverföringar',el('span','tag','Ej ansluten')))));
 }
