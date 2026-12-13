@@ -40,7 +40,7 @@ function home(root){
 function domains(root){
   if(!state.connected){root.append(promptConnect());return}
   const select=el('select');select.setAttribute('aria-label','Verksamhetsområde');for(const [id,name] of [['all','Alla appar'],...DOMAIN_LIST]){let o=el('option','',name);o.value=id;select.append(o)}select.value=selectedDomain;select.addEventListener('change',()=>{selectedDomain=select.value;render()});
-  root.append(select);const domain=DOMAIN_LIST.find(d=>d[0]===selectedDomain);if(domain)root.append(panel(domain[1],el('p','',domain[2])));if(selectedDomain==='cyber'){const cti=state.repos.find(eligibleIntegrationRepo);root.append(cyberPromptPanel(cti));}
+  root.append(select);const domain=DOMAIN_LIST.find(d=>d[0]===selectedDomain);if(domain)root.append(panel(domain[1],el('p','',domain[2])));if(selectedDomain==='cyber'){const cti=state.repos.find(eligibleIntegrationRepo);if(cti)root.append(panel('CTI Dashboard',el('p','','Dagliga analyser, rullande 30 dagar och månadsrapporter.'),btn('Öppna CTI Dashboard',()=>archiveDialog(cti),'primary')));root.append(cyberPromptPanel(cti));}
   const rs=domainRepos(selectedDomain).slice();if(selectedDomain==='cyber'){const cti=state.repos.find(eligibleIntegrationRepo);if(cti&&!rs.some(r=>r.id===cti.id))rs.push(cti)}rs.sort((a,b)=>Number(!!getPrefs(b).favorite)-Number(!!getPrefs(a).favorite)||a.name.localeCompare(b.name));let cards=el('div','cards');for(const r of rs){const pref=getPrefs(r),[cls,t]=status(r);let tags=el('div','tag-list');for(const id of pref.domains)tags.append(el('span','tag',DOMAIN_LIST.find(d=>d[0]===id)?.[1]||id));cards.append(add(el('article','repo'),add(el('div','row'),el('h3','',r.name),el('span','tag',pref.enabled?'Aktiv i översikten':'Pausad')),tags,el('p','',r.description||'Ingen beskrivning'),el('span',cls,t),add(el('div','buttons'),...(pref.launch?[launchLink(pref.launch)]:[]),btn('Detaljer',()=>inspect(r),'primary'),btn('Konfigurera',()=>registryDialog(r)),btn('Drift',()=>operationDialog(r)))))}if(!rs.length)cards.append(el('p','empty','Inga registrerade GitHub-appar i detta område.'));root.append(cards,el('p','section','Kategorier och pausning är lokala inställningar för översikten. Pausning stoppar inte schemalagda GitHub-jobb.'))
 }
 function registryDialog(r){
@@ -101,10 +101,10 @@ function validIntelligence(x){
  return !!x&&x.schema==='cti.intelligence.v1'&&['indicators','techniques','actors','timelines','history'].every(k=>Array.isArray(x[k])&&x[k].length<=(k==='history'?350:100)&&x[k].every(v=>v&&typeof v==='object'))&&x.counts&&typeof x.counts==='object';
 }
 const INTEL_LABELS={context_supported_candidate:'Kontextstödd kandidat',syntax_only:'Endast format',reference_checked:'ATT&CK-ID kontrollerat',behavior_hypothesis:'Beteendehypotes',source_mentions_only:'Aktörsomnämnande',historical_co_mentions_not_campaign_attribution:'Historisk samförekomst',attribution_language_candidate:'Attribueringsspråk – ej verifierat',mention_only:'Omnämnande'};
-async function intelligencePanel(r,gen,id,body){
+async function intelligencePanel(r,gen,id,body,archived=null){
  if(!eligibleIntegrationRepo(r))return;
  const view=panel('Intelligence Graph',el('p','','Hämtar privat underrättelsegraf…'));body.append(view);
- const result=await attempt(async()=>{let v=(await gh(ep(state.owner,r.name)+'/contents/reports/intelligence-latest.json?ref=cti-results',undefined,gen)).data;if(v.encoding!=='base64'||v.size>950000)throw Error('Grafen är för stor eller oläsbar');let x=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(v.content.replace(/\s/g,'')),c=>c.charCodeAt(0))));if(!validIntelligence(x))throw Error('Ogiltigt intelligence-format');return x});
+ const result=archived?{ok:true,data:archived}:await attempt(async()=>{let v=(await gh(ep(state.owner,r.name)+'/contents/reports/intelligence-latest.json?ref=cti-results',undefined,gen)).data;if(v.encoding!=='base64'||v.size>950000)throw Error('Grafen är för stor eller oläsbar');let x=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(v.content.replace(/\s/g,'')),c=>c.charCodeAt(0))));if(!validIntelligence(x))throw Error('Ogiltigt intelligence-format');return x});
  if(gen!==state.generation||id!==state.detail||!$('#detail').open)return;
  view.replaceChildren(el('h3','','Intelligence Graph'));
  if(!result.ok){view.append(el('p','warn',result.error));return}
@@ -124,11 +124,79 @@ async function intelligencePanel(r,gen,id,body){
  items.append(d)}if(!data.length)items.append(el('p','muted','Inga matchande poster.'))}
  tabs.addEventListener('change',renderIntel);search.addEventListener('input',renderIntel);view.append(tabs,search,items);renderIntel();
 }
+function validArchive(x){
+ return !!x&&x.schema==='cti.archive.v1'&&x.retention_days===30&&/^\d{4}-\d{2}-\d{2}$/.test(x.latest_day)&&x.daily&&typeof x.daily==='object'&&Object.keys(x.daily).length<=30&&Object.keys(x.daily).every(k=>/^\d{4}-\d{2}-\d{2}$/.test(k))&&x.monthly&&typeof x.monthly==='object'&&Object.keys(x.monthly).every(k=>/^\d{4}-\d{2}$/.test(k));
+}
+function validMonthly(x,period){return !!x&&x.schema==='cti.monthly.v1'&&x.month===period&&x.daily&&typeof x.daily==='object'&&Object.keys(x.daily).length<=31&&Object.keys(x.daily).every(k=>k.startsWith(period+'-')&&/^\d{4}-\d{2}-\d{2}$/.test(k))}
+function validAnalysis(x,period){return !!x&&x.schema==='cti.analysis.v1'&&x.period===period&&typeof x.summary==='string'&&Array.isArray(x.findings)&&x.findings.length<=150}
+async function archiveRead(r,gen,path,ref){
+ const v=(await gh(ep(state.owner,r.name)+'/contents/'+path+'?ref='+ref,undefined,gen)).data;
+ if(v.encoding!=='base64'||v.size>950000)throw Error('Arkivfilen är för stor eller har fel format');
+ return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(v.content.replace(/\s/g,'')),c=>c.charCodeAt(0))));
+}
+function archiveBars(title,entries,caption=''){
+ const section=panel(title);let max=Math.max(1,...entries.map(e=>Number(e[1])||0));
+ for(const [name,value] of entries){let n=Number(value)||0;const m=el('meter');m.min=0;m.max=max;m.value=n;m.setAttribute('aria-label',String(name));section.append(row(String(name),String(n),m))}
+ if(caption)section.append(el('p','muted',caption));return section;
+}
+function archiveDetails(title,rows){const d=el('details');d.append(el('summary','',title+' · '+rows.length));for(const q of rows)d.append(row(String(q[0]),String(q[1])));return d}
+function analysisBlock(target,result,period,sourceStamp){
+ const section=panel('ChatGPT · analytisk bedömning');
+ if(!result.ok||!validAnalysis(result.data,period)){section.append(el('p','warn','Ingen sparad analys för vald period. Insamlingsresultat visas separat.'));target.append(section);return}
+ const a=result.data,stale=sourceStamp&&a.source_generated_at!==sourceStamp;
+ section.append(el('p',stale?'warn':'muted',stale?'Analysen avser en annan insamlingsversion: '+String(a.source_generated_at||'okänd'):'Period: '+period),el('p','',a.summary),row('Individuellt granskade källor',String(a.reviewed_count??'Ej angivet')));
+ for(const f of a.findings){if(!f||typeof f!=='object')continue;const d=el('details');d.append(el('summary','',String(f.title||'Bedömning')),el('p','',String(f.assessment||'')),el('p','muted','Konfidens: '+String(f.confidence||'Ej angiven')));for(const u of (Array.isArray(f.source_urls)?f.source_urls:[]).slice(0,8)){d.append(el('p','muted',String(u)))}section.append(d)}
+ if(a.limitations)section.append(el('p','muted','Begränsningar: '+(Array.isArray(a.limitations)?a.limitations.join(' · '):String(a.limitations))));
+ if(a.links&&typeof a.links==='object'){const links=el('div','buttons');for(const [k,v] of Object.entries(a.links).slice(0,8)){let l=notionReportLink(v,k);if(l)links.append(l)}if(links.childElementCount)section.append(links)}
+ target.append(section);
+}
+function dailyDashboard(target,report,graph,evidence,discovery){
+ const c=graph.counts||{},stats=report.evidence?.status_counts||{},ind=graph.indicators||[];
+ target.append(panel('1. Resultat från CTI-motorn',el('p','muted',report.generated_at),add(el('div','metrics'),metric('IOC-kandidater',c.indicators_total??0),metric('ATT&CK-tekniker',c.techniques_total??0),metric('Aktörsomnämnanden',c.actors_total??0),metric('Historiska dokument',c.history_retained??0)),el('p','',String(stats.text_extracted??0)+' av '+String(report.evidence?.document_count??0)+' dokument extraherade · MITRE: '+String(graph.reference_status||'okänt'))));
+ const src=[...(report.sources||[]),...(discovery.sources||[])];const good=src.filter(v=>v.status==='ok').length;
+ target.append(panel('2. Källor och evidens',add(el('div','metrics'),metric('Fungerande flöden',good),metric('Totalt flöden',src.length),metric('Nyhetskandidater',discovery.unique_candidates??0)),archiveDetails('Källstatus',src.map(v=>[v.name,String(v.status)+' · '+String(v.count??0)])),archiveDetails('Dokumentstatus',(evidence.documents||[]).map(v=>[v.title||v.id,String(v.source)+' · '+String(v.retrieval_status)]))));
+ target.append(archiveBars('3. IOC-validering',[['Kontextstödda kandidater',ind.filter(v=>v.status==='context_supported_candidate').length],['Flera utgivare',ind.filter(v=>v.source_count>1).length],['Endast format',ind.filter(v=>v.status==='syntax_only').length]],'Av '+ind.length+' indexerade kandidater. Kategorier kan överlappa. Extern reputation ej verifierad.'));
+ const tech=graph.techniques||[],actors=graph.actors||[];
+ target.append(panel('4. ATT&CK och hotaktörer',add(el('div','metrics'),metric('Explicit ID',tech.filter(v=>v.status==='reference_checked').length),metric('Beteendehypoteser',tech.filter(v=>v.status==='behavior_hypothesis').length)),archiveDetails('ATT&CK',tech.map(v=>[v.id+' · '+v.name,String(INTEL_LABELS[v.status]||v.status)+' · '+String(v.source_count??0)+' utgivare'])),archiveBars('Aktörsomnämnanden',actors.slice(0,10).map(v=>[v.name+' · '+v.id,v.document_count]),'Antal dokument, ej attribuering.'),archiveDetails('Alla aktörer',actors.map(v=>[v.name+' · '+v.id,String(v.source_count)+' utgivare · '+String(v.document_count)+' dokument']))));
+ target.append(panel('5. Historiska observationer',archiveDetails('Tidslinjer',(graph.timelines||[]).map(v=>[v.name||v.actor_id,String(v.first_seen||'–')+' / '+String(v.last_seen||'–')+' · '+String(v.document_count??0)+' dokument · CVE: '+(v.cve_co_mentions||[]).join(', ')])),el('p','muted','Insamlingsdatum och samförekomst är inte bevis för en gemensam kampanj.')));
+ target.append(panel('6. CVE och datakvalitet',archiveBars('Rapporterande källor',(evidence.cve_correlations||[]).slice(0,10).map(v=>[v.cve||v.id,v.sources??v.source_count??0]),'Omnämnanden, inte nödvändigtvis oberoende bekräftelser.'),archiveDetails('KEV-poster',report.items.map(v=>[v.title||v.id,'KEV: '+String(v.date||'–')+(Number.isFinite(v.epss)?' · EPSS '+(v.epss*100).toFixed(2)+' %':'')])),el('p','muted','KEV-datumkonflikter: '+String(report.quality?.kev_catalog_comparison?.date_conflict_count??'Ej jämfört'))));
+}
+function monthlyDashboard(target,m){
+ const days=Object.entries(m.daily).sort((a,b)=>a[0].localeCompare(b[0]));
+ target.append(panel('Månadsöversikt · '+m.month,el('p','muted',m.status==='closed'?'Avslutad kalendermånad':'Pågående kalendermånad'),add(el('div','metrics'),metric('Dagar med rapport',m.days_covered),metric('Unika indexerade KEV',m.unique_indexed_kev),metric('Unika ATT&CK-ID',m.unique_technique_refs),metric('Unika aktörsomnämnanden',m.unique_actor_mentions)),el('p','','Täckning: '+String(m.first_day||'–')+' till '+String(m.last_day||'–')),el('p','muted',String(m.scope||''))));
+ target.append(archiveBars('IOC-kandidater per insamlingsdag',days.map(([k,v])=>[k,v.ioc_candidates]),'Överlappande dagliga fönster, får inte summeras till unika IOC:er.'));
+ target.append(archiveBars('Extraherade dokument per dag',days.map(([k,v])=>[k,v.extracted])));
+ target.append(archiveBars('ATT&CK-referenser per dag',days.map(([k,v])=>[k,(v.technique_ids||[]).length])));
+ target.append(archiveBars('Aktörsomnämnanden – antal dagar',(m.actor_days||[]).slice(0,20).map(v=>[v.name+' · '+v.id,v.days]),'Dagar med omnämnanden, inte aktiva angreppsdagar.'));
+ target.append(panel('Daglig datakvalitet',archiveDetails('Insamlingsdagar',days.map(([k,v])=>[k,String(v.extracted)+'/'+String(v.documents)+' dokument · '+String(v.sources_ok)+'/'+String(v.sources_total)+' källor · datumkonflikter: '+String(v.kev_date_conflicts??'okänt')]))));
+}
+async function archiveDialog(r){
+ if(!eligibleIntegrationRepo(r))return;
+ const d=$('#detail'),body=$('#detailbody'),gen=state.generation,id=++state.detail;$('#detailtitle').textContent='CTI · Dashboard och historik';body.replaceChildren(el('p','','Hämtar rapportarkiv…'));if(!d.open)d.showModal();
+ const result=await attempt(()=>archiveRead(r,gen,'reports/archive-index.json','cti-results'));
+ const alive=()=>gen===state.generation&&id===state.detail&&d.open;
+ if(!alive())return;body.replaceChildren();
+ if(!result.ok||!validArchive(result.data)){body.append(panel('Arkiv ej tillgängligt',el('p','warn','Ingen verifierad arkivförteckning ännu. Kontrollera GitHub-körningen.'),btn('Visa senaste rapport',()=>reportDialog(r))));return}
+ const index=result.data,mode=el('select'),date=el('select'),target=el('div');mode.setAttribute('aria-label','Rapportperiod');date.setAttribute('aria-label','Välj datum eller månad');
+ for(const [key,name] of [['daily','Daglig rapport · senaste 30 dagarna'],['monthly','Månadsöversikt']]){let o=el('option','',name);o.value=key;mode.append(o)}
+ const control=panel('Välj rapport',mode,date,el('p','muted','Senaste arkiverade dag: '+index.latest_day+' · Sverige · 30 dagar i detaljarkivet'));
+ body.append(control,target);let sequence=0;
+ function fill(){date.replaceChildren();let keys=Object.keys(mode.value==='monthly'?index.monthly:index.daily).sort().reverse();for(const k of keys){let o=el('option','',k+(mode.value==='monthly'&&index.monthly[k].status==='in_progress'?' · pågående':''));o.value=k;date.append(o)}}
+ async function show(){let token=++sequence,period=date.value,isMonthly=mode.value==='monthly';target.replaceChildren(el('p','','Hämtar '+period+'…'));if(!period){target.replaceChildren(el('p','muted','Inga rapporter i vald kategori.'));return}
+ const analysis=attempt(()=>archiveRead(r,gen,'reports/analysis/'+(isMonthly?'monthly':'daily')+'/'+period+'.json','main'));
+ if(isMonthly){const [m,a]=await Promise.all([attempt(()=>archiveRead(r,gen,'reports/monthly/'+period+'.json','cti-results')),analysis]);if(!alive()||token!==sequence)return;target.replaceChildren();if(!m.ok||!validMonthly(m.data,period)){target.append(el('p','warn','Månadsrapporten är inte läsbar.'));return}monthlyDashboard(target,m.data);analysisBlock(target,a,period);return}
+ const path='reports/daily/'+period+'/';const [rr,gg,ee,dd,a]=await Promise.all([attempt(()=>archiveRead(r,gen,path+'latest.json','cti-results')),attempt(()=>archiveRead(r,gen,path+'intelligence-latest.json','cti-results')),attempt(()=>archiveRead(r,gen,path+'evidence-latest.json','cti-results')),attempt(()=>archiveRead(r,gen,path+'discovery-latest.json','cti-results')),analysis]);
+ if(!alive()||token!==sequence)return;target.replaceChildren();if(!rr.ok||!validCtiReport(rr.data)||!gg.ok||!validIntelligence(gg.data)||!ee.ok||!validEvidence(ee.data)||!dd.ok||!validDiscovery(dd.data)){target.append(el('p','warn','En eller flera arkivdelar kunde inte läsas. Visar inte data från en annan dag.'));return}
+ dailyDashboard(target,rr.data,gg.data,ee.data,dd.data);analysisBlock(target,a,period,rr.data.generated_at);target.append(btn('Granska detaljerad Intelligence Graph',()=>intelligencePanel(r,gen,id,target,gg.data)));
+ }
+ mode.addEventListener('change',()=>{fill();show()});date.addEventListener('change',show);fill();await show();
+}
 async function loadCtiReport(r,gen,id,body,replace=false){
  if(!r.private||r.name.toLowerCase()!=='cti')return;
  const [manual,worker]=await Promise.all([attempt(()=>readCtiReport(r,gen,true)),attempt(()=>readCtiReport(r,gen,false))]);
  if(gen!==state.generation||id!==state.detail||!$('#detail').open)return;
  if(replace)body.replaceChildren();
+ body.append(panel('CTI Dashboard',btn('Välj dag eller månad',()=>archiveDialog(r),'primary')));
  const hub=manual.ok?manual.data.links||{}:{};
  const links=el('div','buttons');for(const [k,l] of [['notion_hub','Notion-nav'],['notion_feed','CTI-databas'],['notion_analysis','AI-analys'],['notion_individual_assessments','Individuella bedömningar'],['notion_evidence','Dokumentevidens'],['notion_discovery','Nyhetskandidater'],['notion_intelligence','Intelligence Graph']]){let a=notionReportLink(hub[k],l);if(a)links.append(a)}if(links.childElementCount)body.append(panel('Notion',el('p','','Privata länkar hämtas autentiserat från CTI. Notion kräver egen inloggning.'),links));
  const candidates=[{result:manual,label:'ChatGPT · manuell import'},{result:worker,label:'GitHub · automatisk rapport'}];
@@ -200,6 +268,6 @@ function integrations(root){
  root.append(panel('Data & AI',el('p','','Varje område har egna dataflöden. Inga Notion- eller OpenAI-nycklar ska anges i denna publika webbapp.')));
  if(!state.connected){root.append(promptConnect());return}
  const cti=state.repos.find(eligibleIntegrationRepo);
- root.append(panel('Cyber Intelligence · CTI',el('p','','Analys och Notion-synk görs i ChatGPT, utan separata API-nycklar.'),add(el('div','buttons'),btn('Öppna promptfält',()=>integrationDialog(cti),'primary'),...(cti?[btn('Visa rapport',()=>reportDialog(cti)),btn('Drift',()=>operationDialog(cti))]:[]))));if(!cti)root.append(ctiAccessPanel());
+ root.append(panel('Cyber Intelligence · CTI',el('p','','Analys och Notion-synk görs i ChatGPT, utan separata API-nycklar.'),add(el('div','buttons'),btn('Öppna promptfält',()=>integrationDialog(cti),'primary'),...(cti?[btn('CTI Dashboard',()=>archiveDialog(cti)),btn('Visa rapport',()=>reportDialog(cti)),btn('Drift',()=>operationDialog(cti))]:[]))));if(!cti)root.append(ctiAccessPanel());
  root.append(panel('Övriga integrationsprofiler',...DOMAIN_LIST.filter(d=>d[0]!=='unclassified'&&d[0]!=='cyber').map(d=>row(d[1],domainRepos(d[0]).length+' registrerade appar · inga automatiska dataöverföringar',el('span','tag','Ej ansluten')))));
 }

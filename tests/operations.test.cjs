@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('operations.js','utf8');
 const ctx=vm.createContext({URL});
-vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validDiscovery,validIntelligence,validChatTarget,buildCyberPrompt}',ctx);
+vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validDiscovery,validIntelligence,validArchive,validMonthly,validAnalysis,validChatTarget,buildCyberPrompt}',ctx);
 const h=ctx.helpers;
 const json=x=>JSON.parse(JSON.stringify(x));
 test('known domains and unknown projects',()=>{assert.deepEqual(json(h.defaultDomains('CTI')),['cyber']);assert.deepEqual(json(h.defaultDomains('Custombuild')),['products']);assert.deepEqual(json(h.defaultDomains('traceless')),['cyber','products']);assert.deepEqual(json(h.defaultDomains('new-game')),['unclassified'])});
@@ -28,3 +28,5 @@ test('evidence schema is bounded and rejects malformed rows',()=>{assert.equal(h
 test('discovery schema bounds candidate list',()=>{assert.equal(h.validDiscovery({schema:'cti.discovery.v1',sources:[],candidates:[]}),true);assert.equal(h.validDiscovery({schema:'cti.discovery.v1',sources:[],candidates:Array(401).fill({})}),false);assert.equal(h.validDiscovery({schema:'other',sources:[],candidates:[]}),false)});
 
 test('intelligence schema bounds and rejects malformed rows',()=>{let x={schema:'cti.intelligence.v1',counts:{},indicators:[],techniques:[],actors:[],timelines:[],history:[]};assert.equal(h.validIntelligence(x),true);assert.equal(h.validIntelligence({...x,indicators:[null]}),false);assert.equal(h.validIntelligence({...x,history:Array(351).fill({})}),false)});
+
+test('archive periods are bounded and analysis periods match',()=>{let x={schema:'cti.archive.v1',retention_days:30,latest_day:'2026-12-13',daily:{'2026-12-13':{}},monthly:{'2026-12':{}}};assert.equal(h.validArchive(x),true);assert.equal(h.validArchive({...x,daily:{'../main':{}}}),false);assert.equal(h.validMonthly({schema:'cti.monthly.v1',month:'2026-12',daily:{'2026-12-13':{}}},'2026-12'),true);assert.equal(h.validMonthly({schema:'cti.monthly.v1',month:'2026-12',daily:{}},'2026-11'),false);assert.equal(h.validAnalysis({schema:'cti.analysis.v1',period:'2026-12-13',summary:'Test',findings:[]},'2026-12-14'),false)});
