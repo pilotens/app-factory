@@ -61,3 +61,7 @@ Cyber prompt composer remains visible even if the mobile GitHub token cannot acc
 ## Personal Operations v2.8
 
 CTI shows KEV and EPSS dates separately, catalog quality, evidence retrieval status and explicit reference correlation from the private evidence index. Individual analyst reviews are clearly separated from automated extraction. No prompt API keys or new installation.
+
+## Personal Operations v2.9
+
+CTI displays Talkback-first discovery, four complementary aggregators, candidate provenance, source status and deterministic review queue. Unknown dates remain unknown; discovery is not independent confirmation. No changes to app identity or storage.
