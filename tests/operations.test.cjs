@@ -1,0 +1,12 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const source=fs.readFileSync('operations.js','utf8');
+const ctx=vm.createContext({});
+vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob}',ctx);
+const h=ctx.helpers;
+const json=x=>JSON.parse(JSON.stringify(x));
+test('known domains and unknown projects',()=>{assert.deepEqual(json(h.defaultDomains('CTI')),['cyber']);assert.deepEqual(json(h.defaultDomains('Custombuild')),['products']);assert.deepEqual(json(h.defaultDomains('traceless')),['cyber','products']);assert.deepEqual(json(h.defaultDomains('new-game')),['unclassified'])});
+test('preferences strip unrelated data and invalid categories',()=>{assert.deepEqual(json(h.normalizePrefs({'42':{domains:['games','games','invalid'],enabled:false,token:'fake'},'bad':{domains:['health']},'43':{domains:[]}})),{'42':{domains:['games'],enabled:false},'43':{domains:['unclassified'],enabled:true}})});
+test('only explicit private CTI collector can be started',()=>{let r={name:'CTI',private:true,archived:false},w={path:'.github/workflows/cti-collect.yml',state:'active'};assert.equal(h.approvedJob(r,w),true);assert.equal(h.approvedJob({...r,private:false},w),false);assert.equal(h.approvedJob({...r,archived:true},w),false);assert.equal(h.approvedJob({...r,name:'Other'},w),false);assert.equal(h.approvedJob(r,{...w,path:'.github/workflows/deploy.yml'}),false);assert.equal(h.approvedJob(r,{...w,state:'disabled_manually'}),false)});
