@@ -66,6 +66,6 @@ async function loadCtiReport(r,gen,id,body){
  for(const item of x.items.slice(0,40)){let a=el('a','','Källa ↗');try{let u=new URL(item.url);if(u.protocol==='https:'){a.href=u.href;a.target='_blank';a.rel='noopener noreferrer'}}catch{}p.append(row(String(item.title||item.id),String(item.description||'').slice(0,300),a))}body.append(p);
 }
 function integrations(root){
- root.append(panel('Notion & AI',el('p','','Separat datalager per område. Inga Notion- eller OpenAI-nycklar ska anges i denna publika webbapp.'),el('p','','CTI är första integrationsprofilen. Notion-synk och AI-analys kräver konfigurerade GitHub Secrets i det privata CTI-projektet.'),link('Notion ↗','https://github.com/'+(state.owner||'pilotens')+'/CTI')));
+ root.append(panel('Notion & AI',el('p','','Separat datalager per område. Inga Notion- eller OpenAI-nycklar ska anges i denna publika webbapp.'),el('p','','CTI är första integrationsprofilen. Notion-synk och AI-analys kräver konfigurerade GitHub Secrets i det privata CTI-projektet.'),el('p','','Notion och OpenAI är ännu inte anslutna.')));
  root.append(panel('Analysområden',...DOMAIN_LIST.filter(d=>d[0]!=='unclassified').map(d=>row(d[1],'Separat profil · inga automatiska dataöverföringar',el('span','tag','Konfiguration krävs')))));
 }
