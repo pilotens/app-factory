@@ -29,3 +29,7 @@ After saving an encrypted connection, add a credential in Apple Passwords for `h
 ## Personal Operations v2
 
 Eight independent domains plus an unclassified inbox. Registry preferences are local to the browser and account; only repository IDs, category IDs and active/paused state persist. Paused hides jobs from the operations overview, not GitHub schedules. Unknown projects remain unclassified. GitHub actions and issues are shown from live data. The only approved manual job in this version is the private CTI repository's `cti-collect.yml`; it requires Actions write, while private report reading requires Contents read. Use a fine-grained token restricted to relevant repositories; no Contents write or administration permissions are necessary. Notion and OpenAI integrations must be set up in private workers, never in the public frontend. Other domain-specific pipelines are not yet implemented.
+
+## Personal Operations v2.1
+
+Favorite apps are shown on the home screen. Configure a normal HTTPS launch URL (no userinfo, query or fragment) to open the deployed application directly. URLs and favorite flags are kept as device-local preferences alongside category IDs; never enter credentials or sensitive links. Domain cards show active repositories and latest observed unsuccessful workflows, not service availability. CTI reports can be opened from home and Data & AI; optional integration status is read from the report itself. No additional external service is contacted by the dashboard.
