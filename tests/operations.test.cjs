@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('operations.js','utf8');
 const ctx=vm.createContext({URL});
-vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validDiscovery,validIntelligence,validArchive,validMonthly,validAnalysis,validChatTarget,buildCyberPrompt}',ctx);
+vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validDiscovery,validIntelligence,validArchive,validMonthly,validAnalysis,validChatTarget,buildCyberPrompt,validCtiNotionUrl,ctiNotionFromHash}',ctx);
 const h=ctx.helpers;
 const json=x=>JSON.parse(JSON.stringify(x));
 test('known domains and unknown projects',()=>{assert.deepEqual(json(h.defaultDomains('CTI')),['cyber']);assert.deepEqual(json(h.defaultDomains('Custombuild')),['products']);assert.deepEqual(json(h.defaultDomains('traceless')),['cyber','products']);assert.deepEqual(json(h.defaultDomains('new-game')),['unclassified'])});
@@ -34,3 +34,5 @@ test('archive periods are bounded and analysis periods match',()=>{let x={schema
 test('calendar month archive accepts all 31 days',()=>{let x={schema:'cti.archive.v1',retention_policy:'calendar_month',latest_day:'2027-01-31',daily:Object.fromEntries(Array.from({length:31},(_,i)=>['2027-01-'+String(i+1).padStart(2,'0'),{}])),monthly:{'2027-01':{}}};assert.equal(h.validArchive(x),true);assert.equal(h.validArchive({...x,daily:{...x.daily,'2027-02-01':{}}}),false)});
 
 test('CTI primary entry opens report dashboard, not repository admin',()=>{let app=fs.readFileSync('app.js','utf8');assert.match(app,/if\(!repositoryOnly&&eligibleIntegrationRepo\(r\)\)return archiveDialog\(r\)/);assert.match(source,/Öppna CTI-rapporter/);assert.match(source,/inspect\(r,true\)/);assert.match(source,/Delvis tillgänglig rapport/);assert.match(source,/Uppdatera rapporter/)});
+
+test('CTI Notion link accepts only safe private page addresses and strips sharing tracking',()=>{let id='a'.repeat(32),url='https://app.notion.com/p/'+id;assert.equal(h.validCtiNotionUrl(url+'?pvs=204'),url);assert.equal(h.ctiNotionFromHash('#cti-notion='+id),url);for(let u of ['https://evil.example/p/'+id,'https://u:p@app.notion.com/p/'+id,url+'?token=secret',url+'#x','http://app.notion.com/p/'+id])assert.equal(h.validCtiNotionUrl(u),'');assert.equal(h.ctiNotionFromHash('#cti-notion=https://evil.example'),'');assert.match(source,/root\.append\(ctiNotionPanel\(\),promptConnect\(\)\)/)});
