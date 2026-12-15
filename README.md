@@ -81,3 +81,7 @@ Daily detail uses the actual current Stockholm calendar month (28–31 days), no
 ## Personal Operations v3.3
 
 Opening private CTI from the repository cards opens the report dashboard directly. Repository administration remains a separate button. Reports can be refreshed without leaving the dashboard. Missing or inaccessible report sections show specific errors while available same-day data remains visible. Existing vault and installation unchanged.
+
+## Personal Operations v3.4
+
+CTI Notion reports have an independent card on Home, Apps and Data & AI even without GitHub authentication. The report database address is configured locally, never embedded in the public source. A strictly validated `#cti-notion=<32 hex page id>` setup link stores only the Notion page address and removes the fragment. Notion authenticates the user itself. The app does not fetch private Notion content or store Notion credentials. Manual AI prompt save targets Notion only. Private GitHub collection data remains a separate optional dashboard.

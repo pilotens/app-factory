@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('operations.js','utf8');
 const ctx=vm.createContext({URL});
-vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validDiscovery,validIntelligence,validArchive,validMonthly,validAnalysis,validChatTarget,buildCyberPrompt}',ctx);
+vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validDiscovery,validIntelligence,validArchive,validMonthly,validAnalysis,validChatTarget,buildCyberPrompt,validCtiNotionUrl,ctiNotionFromHash}',ctx);
 const h=ctx.helpers;
 const json=x=>JSON.parse(JSON.stringify(x));
 test('known domains and unknown projects',()=>{assert.deepEqual(json(h.defaultDomains('CTI')),['cyber']);assert.deepEqual(json(h.defaultDomains('Custombuild')),['products']);assert.deepEqual(json(h.defaultDomains('traceless')),['cyber','products']);assert.deepEqual(json(h.defaultDomains('new-game')),['unclassified'])});
@@ -18,10 +18,10 @@ test('provider status reports only actual observed conclusions',()=>{assert.equa
 
 test('CTI report validates required schema and date',()=>{const r={schema:'cti.report.v1',generated_at:'2026-12-13',items:[{id:'CVE-test'}]};assert.equal(h.validCtiReport(r),true);assert.equal(h.validCtiReport({...r,generated_at:'invalid'}),false);assert.equal(h.validCtiReport({...r,items:[null]}),false);assert.equal(h.validCtiReport({...r,schema:'other'}),false)});
 
-test('CTI prompt is scoped and writing requires explicit selection',()=>{const p=h.buildCyberPrompt('Analysera EPSS',false);assert.ok(p.includes('Analysera EPSS'));assert.ok(p.includes('Ändra inga filer'));assert.ok(p.includes('cti-results'));const save=h.buildCyberPrompt('Analysera EPSS',true);assert.ok(save.includes('reports/chatgpt-latest.json'));assert.ok(save.includes('utan dubbletter'));assert.throws(()=>h.buildCyberPrompt(' ',false));assert.throws(()=>h.buildCyberPrompt('x'.repeat(6001),false))});
+test('CTI prompt is scoped and writing requires explicit selection',()=>{const p=h.buildCyberPrompt('Analysera EPSS',false);assert.ok(p.includes('Analysera EPSS'));assert.ok(p.includes('Ändra inga filer'));assert.ok(p.includes('cti-results'));const save=h.buildCyberPrompt('Analysera EPSS',true);assert.ok(save.includes('Notion AI Reports'));assert.ok(!save.includes('reports/chatgpt-latest.json'));assert.ok(save.includes('utan dubbletter'));assert.throws(()=>h.buildCyberPrompt(' ',false));assert.throws(()=>h.buildCyberPrompt('x'.repeat(6001),false))});
 test('chat handoff permits only normal ChatGPT conversation URLs without prompts or credentials',()=>{assert.equal(h.validChatTarget('https://chatgpt.com/'),'https://chatgpt.com/');const u='https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc';assert.equal(h.validChatTarget(u),u);for(const x of ['https://chatgpt.com/?q=secret','https://chatgpt.com/share/test','https://chatgpt.com.evil.example/','https://a:b@chatgpt.com/','https://chatgpt.com/#secret','javascript:alert(1)'])assert.equal(h.validChatTarget(x),'')});
 
-test('Cyber prompt rendering does not require repository access',()=>{assert.match(source,/if\(selectedDomain==='cyber'\)\{[^}]*root\.append\(cyberPromptPanel\(cti\)\)/);assert.match(source,/function ctiAccessPanel\(/)});
+test('Cyber prompt rendering does not require repository access',()=>{assert.match(source,/root\.append\(ctiNotionPanel\(cti\)\);if\(selectedDomain==='cyber'\)root\.append\(cyberPromptPanel\(cti\)\)/);assert.match(source,/function ctiAccessPanel\(/)});
 
 test('evidence schema is bounded and rejects malformed rows',()=>{assert.equal(h.validEvidence({schema:'cti.evidence.v1',documents:[{id:'a'}],cve_correlations:[]}),true);assert.equal(h.validEvidence({schema:'cti.evidence.v1',documents:[null],cve_correlations:[]}),false);assert.equal(h.validEvidence({schema:'cti.evidence.v1',documents:Array(151).fill({}),cve_correlations:[]}),false)});
 
@@ -34,3 +34,5 @@ test('archive periods are bounded and analysis periods match',()=>{let x={schema
 test('calendar month archive accepts all 31 days',()=>{let x={schema:'cti.archive.v1',retention_policy:'calendar_month',latest_day:'2027-01-31',daily:Object.fromEntries(Array.from({length:31},(_,i)=>['2027-01-'+String(i+1).padStart(2,'0'),{}])),monthly:{'2027-01':{}}};assert.equal(h.validArchive(x),true);assert.equal(h.validArchive({...x,daily:{...x.daily,'2027-02-01':{}}}),false)});
 
 test('CTI primary entry opens report dashboard, not repository admin',()=>{let app=fs.readFileSync('app.js','utf8');assert.match(app,/if\(!repositoryOnly&&eligibleIntegrationRepo\(r\)\)return archiveDialog\(r\)/);assert.match(source,/Öppna CTI-rapporter/);assert.match(source,/inspect\(r,true\)/);assert.match(source,/Delvis tillgänglig rapport/);assert.match(source,/Uppdatera rapporter/)});
+
+test('CTI Notion link accepts only safe private page addresses and strips sharing tracking',()=>{let id='a'.repeat(32),url='https://app.notion.com/p/'+id;assert.equal(h.validCtiNotionUrl(url+'?pvs=204'),url);assert.equal(h.ctiNotionFromHash('#cti-notion='+id),url);for(let u of ['https://evil.example/p/'+id,'https://u:p@app.notion.com/p/'+id,url+'?token=secret',url+'#x','http://app.notion.com/p/'+id])assert.equal(h.validCtiNotionUrl(u),'');assert.equal(h.ctiNotionFromHash('#cti-notion=https://evil.example'),'');assert.match(source,/root\.append\(ctiNotionPanel\(\),promptConnect\(\)\)/)});
