@@ -77,3 +77,7 @@ Cyber Intelligence includes a period-selectable CTI dashboard with daily archive
 ## Personal Operations v3.2
 
 Daily detail uses the actual current Stockholm calendar month (28–31 days), not rolling 30 days. Monthly reports are retained and selected separately. During migration, older archive indexes remain readable and display their actual policy.
+
+## Personal Operations v3.3
+
+Opening private CTI from the repository cards opens the report dashboard directly. Repository administration remains a separate button. Reports can be refreshed without leaving the dashboard. Missing or inaccessible report sections show specific errors while available same-day data remains visible. Existing vault and installation unchanged.
