@@ -54,7 +54,7 @@ async function storeCredential(passphrase,confirmation,secret,write,gen){
 }
 // Optional trusted-device session. This is NOT a password vault or hardware key.
 // Same-origin scripts can use the persisted non-extractable key. Never enable with a write-capable PAT.
-const SESSION_DB='app-factory:trusted-session-v1', SESSION_STORE='session', SESSION_RECORD='current';
+const SESSION_DB='app-factory:trusted-session-v1', SESSION_STORE='session', SESSION_RECORD='current', SESSION_MARKER='app-factory:trusted-session-enabled-v1';
 const SESSION_DURATION=7*24*60*60*1000;
 let sessionQueue=Promise.resolve();
 function sessionOp(fn){const next=sessionQueue.then(fn,fn);sessionQueue=next.catch(()=>{});return next}
@@ -89,6 +89,7 @@ function removeTrustedSession(){return sessionOp(()=>sessionTransaction('readwri
 function clearTrustedSession(){
  const hadSession=!!state.remembered||!!state.rememberedExpires;
  state.remembered=false;state.rememberedExpires=0;
+ try{localStorage.removeItem(SESSION_MARKER)}catch{}
  const removal=removeTrustedSession();
  removal.catch(()=>{if(hadSession)notice('Kunde inte radera enhetssessionen. Rensa webbplatsdata i Safari innan du lämnar enheten.')});
  return removal
@@ -102,6 +103,7 @@ async function enableTrustedSession(){
  if(gen!==state.generation||secret!==token||state.write)throw Error('Sessionen ändrades.');
  await sessionOp(async()=>{if(gen!==state.generation||secret!==token)throw Error('Sessionen ändrades.');await sessionTransaction('readwrite',s=>s.put(record,SESSION_RECORD))});
  if(gen!==state.generation||secret!==token)return;
+ try{localStorage.setItem(SESSION_MARKER,String(record.created))}catch{await removeTrustedSession();throw Error('Kunde inte aktivera enhetssessionen.');}
  state.remembered=true;state.rememberedExpires=record.expires;state.write=false;
  notice('Automatisk återanslutning aktiverad i sju dagar.');render();
 }
@@ -110,7 +112,7 @@ async function restoreTrustedSession(){
  try{
   const c=await sessionOp(async()=>{
    const stored=await sessionTransaction('readonly',s=>s.get(SESSION_RECORD));if(!stored)return null;
-   try{return await openSession(stored)}catch{await sessionTransaction('readwrite',s=>s.delete(SESSION_RECORD));return null}
+   try{if(localStorage.getItem(SESSION_MARKER)!==String(stored.created))throw Error('Sessionen är avslutad.');return await openSession(stored)}catch{await sessionTransaction('readwrite',s=>s.delete(SESSION_RECORD));return null}
   });
   if(!c||gen!==state.generation||state.connected)return;
   token=c.secret;state.connected=true;state.write=false;state.remembered=true;state.rememberedExpires=c.expires;
@@ -177,7 +179,7 @@ function settings(root){
 }
 function render(){const [title,sub]=labels[state.view];$('#heading').textContent=title;$('#subtitle').textContent=sub;$('#account').textContent=state.owner?'GITHUB / '+state.owner.toUpperCase():'GITHUB CONTROL CENTER';document.querySelectorAll('nav button').forEach(b=>{b.classList.toggle('active',b.dataset.view===state.view);if(b.dataset.view===state.view)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});$('#refresh').disabled=state.busy;let root=$('#content');root.replaceChildren();({home,domains,operations,integrations,overview,pipeline,security,issues,settings})[state.view](root);if(state.connected&&state.updated)root.append(el('p','section','Synkroniserad '+new Date(state.updated).toLocaleString('sv-SE')+(state.partial?' · Begränsad lista':'')))}
 function go(view){state.view=view;render();window.scrollTo(0,0)}
-function logout(show=true){clearTrustedSession();selectedDomain='all';cyberDraft='';cyberSave=false;$('#detailbody').replaceChildren();state.generation++;state.detail++;token='';Object.assign(state,{owner:'',repos:[],connected:false,write:false,busy:false,partial:false,updated:'',query:'',filter:'all',executive:null,executiveError:'',executiveBusy:false,executiveCheckedAt:0,executiveCti:null});if($('#detail').open)$('#detail').close();if(show){notice('Frånkopplad. Aktiv token och live-data rensade.');go('settings')}}
+function logout(show=true,revoke=true){if(revoke)clearTrustedSession();else{state.remembered=false;state.rememberedExpires=0;}selectedDomain='all';cyberDraft='';cyberSave=false;$('#detailbody').replaceChildren();state.generation++;state.detail++;token='';Object.assign(state,{owner:'',repos:[],connected:false,write:false,busy:false,partial:false,updated:'',query:'',filter:'all',executive:null,executiveError:'',executiveBusy:false,executiveCheckedAt:0,executiveCti:null});if($('#detail').open)$('#detail').close();if(show){notice('Frånkopplad. Aktiv token och live-data rensade.');go('settings')}}
 async function gh(path,body,gen=state.generation){if(checkTrustedExpiry())throw Error('Sessionen har upphört');if(state.remembered&&body!==undefined)throw Error('Enhetssessionen tillåter endast läsning');if(gen!==state.generation||!token)throw Error('Anslut GitHub först');if(!path.startsWith('/')||path.startsWith('//'))throw Error('Ogiltig API-sökväg');let headers={Accept:'application/vnd.github+json',Authorization:'Bearer '+token};if(body!==undefined)headers['Content-Type']='application/json';let response=await fetch('https://api.github.com'+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'});if(gen!==state.generation)throw Error('Session avslutad');if(!response.ok){if(response.status===401&&state.remembered){logout(true);notice('GitHub-tokenen är inte längre giltig. Anslut igen.')}throw Error('GitHub HTTP '+response.status)}return {data:response.status===204?null:await response.json(),next:(response.headers.get('Link')||'').includes('rel="next"')}}
 async function pages(path,max,gen){let items=[],next=false;for(let i=1;i<=max;i++){let x=await gh(path+(path.includes('?')?'&':'?')+'per_page=100&page='+i,undefined,gen);if(!Array.isArray(x.data))throw Error('Oväntat API-svar');items.push(...x.data);next=x.next;if(!next)break}return {items,partial:next}}
 const attempt=async f=>{try{return {ok:true,data:await f()}}catch(e){return {ok:false,error:e.message}}};
@@ -199,3 +201,5 @@ $('#app-update-button').addEventListener('click',reloadLatest);document.addEvent
 
 // Refresh the private read model only while the unlocked app is visible.
 setInterval(()=>{if(checkTrustedExpiry())return;if(document.visibilityState==='visible'&&state.connected&&!state.busy&&!$('#detail').open)refreshExecutive()},300000);
+
+window.addEventListener('storage',e=>{if(e.key===SESSION_MARKER&&state.remembered){logout(false,false);notice('Enhetssessionen har ändrats eller låsts i en annan flik.');go('settings')}});
