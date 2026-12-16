@@ -58,7 +58,7 @@ export const TOKEN='synthetic_read_only_token_for_tests';
 export async function login(page,{write=false,token=TOKEN}={}){
  const input=page.getByPlaceholder('Fine-grained GitHub token');
  if(!await input.isVisible())await page.evaluate(()=>go('settings'));
- await input.fill(token);if(write)await page.getByLabel(/Skrivläge/).check();
+ await input.fill(token);if(write){const more=page.locator('summary',{hasText:'Fler inloggningsval'});if(await more.count())await more.click();await page.getByLabel(/Skrivläge/).check()}
  await page.getByRole('button',{name:/Anslut och synkronisera|^Logga in$/}).click();
  await page.waitForFunction(()=>!state.busy);
 }

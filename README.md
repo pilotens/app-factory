@@ -105,3 +105,17 @@ Write access is never persisted. A login with write mode ("Skrivläge") stays in
 Residual risk: the token is stored as AES-256-GCM ciphertext and its non-extractable key is in the same IndexedDB. Any script running on the shared origin `pilotens.github.io` (including other Pages projects there) can use that key and recover the token while the session exists. Without a passphrase there is no protection against someone who can open the app on an unlocked device. Use a short-lived, read-only, repository-limited token.
 
 Browser integration test (synthetic credentials, mocked GitHub API): `node tests/browser/session.e2e.mjs` with Playwright and Chromium installed. It is not part of CI. Physical iPhone and WebKit are not covered.
+
+## App Factory v5.0 — mobile-first control panel
+
+Four destinations: **Hem** (what needs the owner, latest CTI, changes since the last visit, favourites), **Appar** (search, areas, launch, details, configuration), **Rapporter** (CTI by day or month, product radar, Notion, ChatGPT prompt) and **Drift** (NEXUS work queue, workflow runs, security, issues, data sources, separate GitHub/NEXUS/Notion status, write actions). Account, session and the single Notion address form are behind the account button.
+
+- "Needs you" is ordered: registered decisions, blocked tasks, reviews owned by someone who is not a registered agent, failed runs, then that person's own P0 tasks. Nothing is inferred beyond the snapshot and GitHub.
+- A report date is always one of: analysed, collected but not analysed, no report, or not readable (no access/offline/read error).
+- Reports and tasks render before workflow runs are fetched. Background updates keep the view, focus, scroll and open sections, and wait while a dialog is open or text is being typed.
+- "Dölj från översikten" replaces "pausad". It never stopped GitHub jobs; stored preferences are unchanged.
+- "Sedan sist" stores only the time of the last visit (`app-factory:last-visit-v1`). No report or task content is persisted.
+- Back (swipe or browser) closes an open report first, then returns to the previous view and position.
+- App address, manifest, icon and all existing storage keys are unchanged.
+
+Tests: `node --test tests/*.test.cjs`, and with Playwright/Chromium `node tests/browser/session.e2e.mjs` and `node tests/browser/ui.e2e.mjs`.
