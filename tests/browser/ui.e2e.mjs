@@ -33,6 +33,10 @@ await scenario('no access and offline are told apart from empty',async(p,api)=>{
  await nav(p,'Hem');assert.doesNotMatch(await p.locator('#content').textContent(),/Inget väntar/)},{api:mockApi({fail:{'/contents/':403}})});
 await scenario('offline after login keeps the data and says it is old',async(p,api)=>{
  api.offline=true;await p.evaluate(()=>refreshExecutive());assert.match(await p.locator('.age').textContent(),/Ny hämtning misslyckades: offline/);assert.ok(await p.getByText('Välj testleverantör').isVisible());assert.ok(await p.getByRole('heading',{name:'Senaste CTI'}).isVisible())});
+await scenario('cold start offline never claims that something is empty',async(p,api)=>{
+ api.offline=true;await p.reload();await p.waitForFunction(()=>!state.restoring&&!state.busy);assert.ok(await p.evaluate(()=>state.connected));
+ for(const v of ['home','reports','queue','operations','apps']){const t=await p.evaluate(v=>(go(v),document.querySelector('#content').innerText),v);assert.doesNotMatch(t,/Ingen rapport för|Inget nytt|Inget väntar|Inga appar matchar|Token behöver/,v);assert.match(t,/Offline|kunde inte hämtas/,v)}
+ api.offline=false;await p.evaluate(()=>dispatchEvent(new Event('online')));await p.waitForFunction(()=>state.updated&&!state.busy);await nav(p,'Hem');assert.ok(await p.getByText('Välj testleverantör').isVisible())});
 await scenario('empty account',async p=>{for(const v of ['home','apps','reports','operations','queue','pipeline','security','issues','sources','settings'])await p.evaluate(v=>go(v),v);await nav(p,'Appar');assert.ok(await p.getByText('Inga appar matchar').isVisible())},{api:mockApi({repos:[],overview:null,collected:[]})});
 await scenario('stale snapshot is marked',async p=>assert.match(await p.locator('.age').textContent(),/gamla/),{api:(()=>{const a=mockApi();a.overview.generated_at=new Date(Date.now()-3*864e5).toISOString();return a})()});
 await scenario('calm state only when everything was read',async p=>assert.ok(await p.getByText('Inget väntar på dig').isVisible()),{api:(()=>{const a=mockApi({conclusions:{}});a.overview.decisions=[];a.overview.tasks=[];return a})()});

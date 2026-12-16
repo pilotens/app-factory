@@ -157,7 +157,7 @@ function openReader(r){
 }
 
 function sinceLast(){
- const t=state.since,x=state.executive,c=state.executiveCti,items=[];if(!t)return null;
+ const t=state.since,x=state.executive,c=state.executiveCti,items=[];if(!t||!state.updated)return null;
  const day=localDay(new Date(t)),made=x?Date.parse(x.generated_at):0;
  for(const r of x?.reports||[])if(r.kind!=='monthly'&&r.period>=day&&made>t&&!(r.kind==='daily'&&Date.parse(c?.daily?.[r.period]?.generated_at)<=t))items.push(navRow(reportName(r),'Ny rapport',()=>openReader(r)));
  if(c&&Date.parse(c.generated_at)>t&&!reportList('daily').some(r=>r.period===c.period))items.push(navRow('CTI-insamling, '+dayName(c.period),'Ej analyserad ännu',()=>{state.reportTab='cti';state.reportKind='daily';state.reportPeriod=c.period;go('reports')}));
@@ -217,7 +217,7 @@ function reports(root){
  else if(q.status==='unreadable')box.append(el('p','',state.executiveError||'Det privata CTI-repot går inte att läsa med den här inloggningen.'),btn('Försök igen',refresh));
  else{const near=all.filter(p=>p!==period).slice(0,3);if(near.length)box.append(el('p','','Senaste rapporterna:'),add(el('div','buttons'),...near.map(p=>btn(dayName(p),()=>choose(p)))))}
  root.append(box);
- const tools=section('Mer om CTI',notionEntry());if(cti)tools.append(btn('Insamlingsdata i GitHub',()=>archiveDialog(cti)));else if(!state.busy)tools.append(fold('CTI-repot går inte att läsa',ctiAccessPanel()));
+ const tools=section('Mer om CTI',notionEntry());if(cti)tools.append(btn('Insamlingsdata i GitHub',()=>archiveDialog(cti)));else if(!state.busy&&state.updated)tools.append(fold('CTI-repot går inte att läsa',ctiAccessPanel()));
  tools.append(fold('Förbered analys i ChatGPT',cyberPromptPanel(cti)));root.append(tools)
 }
 function radarReports(root){
@@ -249,7 +249,7 @@ function apps(root){
  function draw(){
   cards.replaceChildren();const rs=domainRepos(selectedDomain).slice();if(selectedDomain==='cyber'){const cti=state.repos.find(eligibleIntegrationRepo);if(cti&&!rs.some(r=>r.id===cti.id))rs.push(cti)}
   const shown=rs.filter(r=>(r.name+' '+(r.description||'')).toLowerCase().includes(state.query.toLowerCase())&&repoStatusMatch(r)).sort((a,b)=>Number(!!getPrefs(b).favorite)-Number(!!getPrefs(a).favorite)||a.name.localeCompare(b.name));
-  for(const r of shown)cards.append(appItem(r));if(!shown.length)cards.append(el('p','empty',state.busy&&!state.repos.length?'Hämtar appar…':'Inga appar matchar. Ändra sökning eller område.'))
+  for(const r of shown)cards.append(appItem(r));if(!shown.length)cards.append(el('p','empty',state.busy&&!state.repos.length?'Hämtar appar…':!state.updated?'Apparna kunde inte hämtas.':'Inga appar matchar. Ändra sökning eller område.'))
  }
  area.addEventListener('change',()=>{selectedDomain=area.value;draw()});filter.addEventListener('change',()=>{state.filter=filter.value;draw()});query.addEventListener('input',()=>{state.query=query.value;draw()});
  root.append(add(el('div','toolbar'),query,area,filter),cards);draw();

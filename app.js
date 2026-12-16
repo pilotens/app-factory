@@ -292,6 +292,8 @@ async function refresh(){
   if(gen===state.generation){state.executiveCheckedAt=Date.now();if(state.sessionNote)notice(state.sessionNote);announce('Uppdaterad')}
  }catch(e){
   await saving;if(gen!==state.generation)return;
+  // Nothing was read, so nothing may be reported as empty.
+  const [kind,text]=failure(e);if(!state.executive)[state.executiveKind,state.executiveError]=[kind,text];if(!state.executiveCti)state.collectionKind=kind;
   if(state.remembered||(state.owner&&e.status!==401))notice('Kunde inte synka: '+e.message+'. Du är fortfarande inloggad. Tryck på uppdatera för att försöka igen.');
   else{logout(false);notice('Inloggningen misslyckades: '+e.message);go('settings')}
  }finally{if(gen===state.generation){state.busy=false;paint()}}
