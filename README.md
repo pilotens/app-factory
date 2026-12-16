@@ -94,4 +94,28 @@ Snapshot schema: `appfactory.ceo.v1`, generated_at ISO datetime, projects [{name
 
 ## App Factory v4.1 — optional trusted-device login
 
-From Anslut, a user with a separately scoped read-only GitHub token may explicitly enable a seven-day persistent device session. Automatic restore after a full app close or reload uses AES-GCM with a non-extractable Web Crypto key in IndexedDB. A local non-secret marker must also be present. Explicit lock/logout revokes the marker synchronously and deletes the session record; other tabs lock on marker change. The session expires seven days after activation, does not slide automatically, and cannot perform POST requests through the app. A 401 invalidates the remembered session; transient sync errors do not. Existing password vault remains independent. This is a convenience option, not hardware-backed protection: malicious scripts on the shared origin can use the persisted key and recover the PAT. User must enforce read-only permissions in GitHub; the app cannot verify fine-grained PAT permissions. Do not enable on shared devices or for write-capable tokens. Browser storage eviction may require reconnecting. No token, key or private API response is published in the app source.
+Superseded by v4.2 below. From Anslut, a user with a separately scoped read-only GitHub token may explicitly enable a seven-day persistent device session. Automatic restore after a full app close or reload uses AES-GCM with a non-extractable Web Crypto key in IndexedDB. A local non-secret marker must also be present. Explicit lock/logout revokes the marker synchronously and deletes the session record; other tabs lock on marker change. The session expires seven days after activation, does not slide automatically, and cannot perform POST requests through the app. A 401 invalidates the remembered session; transient sync errors do not. Existing password vault remains independent. This is a convenience option, not hardware-backed protection: malicious scripts on the shared origin can use the persisted key and recover the PAT. User must enforce read-only permissions in GitHub; the app cannot verify fine-grained PAT permissions. Do not enable on shared devices or for write-capable tokens. Browser storage eviction may require reconnecting. No token, key or private API response is published in the app source.
+
+## App Factory v4.2 — automatic seven-day session
+
+Every successful read-only login (new token or existing passphrase vault) starts a fixed seven-day device session. There is no activation button, checkbox or extra passphrase. Reopening, reloading, an iOS process exit and temporary network errors keep the session; reopening never extends it. Login is required again after expiry, explicit lock/logout, HTTP 401, or if the browser has cleared website data. This replaces the opt-in step in v4.1; the storage format and keys are unchanged, so an active v4.1 session keeps working until its original expiry.
+
+Write access is never persisted. A login with write mode ("Skrivläge") stays in memory only, and the app refuses every POST unless write mode is active. Classic PATs that report write scopes through `X-OAuth-Scopes` are not persisted either. Fine-grained PATs do not report their permissions, so the app **cannot** verify that such a token is read-only: restrict it in GitHub.
+
+Residual risk: the token is stored as AES-256-GCM ciphertext and its non-extractable key is in the same IndexedDB. Any script running on the shared origin `pilotens.github.io` (including other Pages projects there) can use that key and recover the token while the session exists. Without a passphrase there is no protection against someone who can open the app on an unlocked device. Use a short-lived, read-only, repository-limited token.
+
+Browser integration test (synthetic credentials, mocked GitHub API): `node tests/browser/session.e2e.mjs` with Playwright and Chromium installed. It is not part of CI. Physical iPhone and WebKit are not covered.
+
+## App Factory v5.0 — mobile-first control panel
+
+Four destinations: **Hem** (what needs the owner, latest CTI, changes since the last visit, favourites), **Appar** (search, areas, launch, details, configuration), **Rapporter** (CTI by day or month, product radar, Notion, ChatGPT prompt) and **Drift** (NEXUS work queue, workflow runs, security, issues, data sources, separate GitHub/NEXUS/Notion status, write actions). Account, session and the single Notion address form are behind the account button.
+
+- "Needs you" is ordered: registered decisions, blocked tasks, reviews owned by someone who is not a registered agent, failed runs, then that person's own P0 tasks. Nothing is inferred beyond the snapshot and GitHub.
+- A report date is always one of: analysed, collected but not analysed, no report, or not readable (no access/offline/read error).
+- Reports and tasks render before workflow runs are fetched. Background updates keep the view, focus, scroll and open sections, and wait while a dialog is open or text is being typed.
+- "Dölj från översikten" replaces "pausad". It never stopped GitHub jobs; stored preferences are unchanged.
+- "Sedan sist" stores only the time of the last visit (`app-factory:last-visit-v1`). No report or task content is persisted.
+- Back (swipe or browser) closes an open report first, then returns to the previous view and position.
+- App address, manifest, icon and all existing storage keys are unchanged.
+
+Tests: `node --test tests/*.test.cjs`, and with Playwright/Chromium `node tests/browser/session.e2e.mjs` and `node tests/browser/ui.e2e.mjs`.

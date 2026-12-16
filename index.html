@@ -10,14 +10,14 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="./app.css?v=4.1">
+<link rel="stylesheet" href="./app.css?v=5.0">
 <title>App Factory</title>
 </head>
 <body>
-<header><div class="brand"><div class="logo">AF</div><div><strong>App Factory</strong><small>PERSONAL OPERATIONS · V4.1</small></div></div><button id="refresh" aria-label="Synkronisera">↻</button></header>
-<main><div class="eyebrow" id="account">PERSONAL OPERATIONS</div><h1 id="heading">Produktöversikt</h1><p id="subtitle"></p><div id="notice" role="status" hidden></div><div id="app-update" class="panel" hidden><p id="app-update-text"></p><button id="app-update-button" class="primary">Uppdatera appen</button></div><section id="content"></section></main>
-<nav aria-label="Huvudmeny"><button data-view="home"><span>⌂</span>Hem</button><button data-view="domains"><span>▦</span>Områden</button><button data-view="operations"><span>↗</span>Drift</button><button data-view="integrations"><span>◇</span>Data & AI</button><button data-view="settings"><span>⚙</span>Anslut</button></nav>
-<dialog id="detail"><div class="dialoghead"><h2 id="detailtitle"></h2><button id="close" aria-label="Stäng">✕</button></div><div id="detailbody"></div></dialog>
-<script src="./operations.js?v=4.1" defer></script>
-<script src="./app.js?v=4.1" defer></script>
+<header><button id="back" aria-label="Tillbaka" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1 id="heading" tabindex="-1">Hem</h1><button id="refresh" aria-label="Uppdatera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6M20 4v7h-7"/></svg></button><button id="account" aria-label="Konto och anslutning"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20c1-3.5 4-5 7.500-5s6.500 1.500 7.500 5"/></svg></button></header>
+<main><div id="live" class="sr" role="status"></div><div id="notice" role="status" hidden></div><div id="app-update" hidden><p id="app-update-text"></p><button id="app-update-button">Uppdatera appen</button></div><div id="content"></div></main>
+<nav aria-label="Huvudmeny"><button data-view="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5.500v-6h-5v6H4z"/></svg>Hem</button><button data-view="apps"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6.500v6.500H4zM13.500 4H20v6.500h-6.500zM4 13.500h6.500V20H4zM13.500 13.500H20V20h-6.500z"/></svg>Appar</button><button data-view="reports"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM9 11h6M9 15h6"/></svg>Rapporter</button><button data-view="operations"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Drift</button></nav>
+<dialog id="detail" aria-labelledby="detailtitle"><div class="dialoghead"><h2 id="detailtitle"></h2><button id="close">Stäng</button></div><div id="detailbody"></div></dialog>
+<script src="./operations.js?v=5.0" defer></script>
+<script src="./app.js?v=5.0" defer></script>
 </body></html>
