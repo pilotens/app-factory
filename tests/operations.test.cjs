@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('operations.js','utf8');
 const ctx=vm.createContext({URL});
-vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validDiscovery,validIntelligence,validArchive,validMonthly,validAnalysis,validChatTarget,buildCyberPrompt,validCtiNotionUrl,ctiNotionFromHash,validCeo,validReport,privateCeoRepo,ceoFreshness}',ctx);
+vm.runInContext(source+';globalThis.helpers={defaultDomains,normalizePrefs,approvedJob,safeLaunch,eligibleIntegrationRepo,providerCheckLabel,validCtiReport,validEvidence,validDiscovery,validIntelligence,validArchive,validMonthly,validAnalysis,validChatTarget,buildCyberPrompt,validCtiNotionUrl,ctiNotionFromHash,validCeo,validReport,privateCeoRepo,ceoFreshness,validApproval,approvalState,validDecision}',ctx);
 const h=ctx.helpers;
 const json=x=>JSON.parse(JSON.stringify(x));
 test('known domains and unknown projects',()=>{assert.deepEqual(json(h.defaultDomains('CTI')),['cyber']);assert.deepEqual(json(h.defaultDomains('Custombuild')),['products']);assert.deepEqual(json(h.defaultDomains('traceless')),['cyber','products']);assert.deepEqual(json(h.defaultDomains('new-game')),['unclassified'])});
@@ -39,3 +39,22 @@ test('CTI Notion link accepts only safe private page addresses and strips sharin
 
 test('executive snapshot schema is bounded, supports daily and monthly reports, rejects unexpected types',()=>{let report={kind:'daily',period:'2026-12-16',title:'Example report',summary:'Example',url:'',limitations:'Unknown',metrics:[{label:'Documents',value:150}],bars:[{label:'Actors',entries:[['Example',2]],caption:''}],findings:[]};let x={schema:'appfactory.ceo.v1',generated_at:'2026-12-16T10:00:00Z',projects:[],tasks:[],agents:[],reports:[report,{...report,kind:'monthly',period:'2026-12'}],decisions:[],sources:[]};assert.equal(h.validCeo(x),true);assert.equal(h.validCeo({...x,reports:[{...report,metrics:[{label:'x',value:{}}]}]}),false);assert.equal(h.validCeo({...x,tasks:[null]}),false);assert.equal(h.validCeo({...x,reports:Array(121).fill(report)}),false);assert.equal(h.validCeo({...x,generated_at:'invalid'}),false)});
 test('executive source must be a private owned nexus-ops repository',()=>{let r={private:true,archived:false,name:'nexus-ops',default_branch:'main',owner:{login:'example'}};assert.equal(h.privateCeoRepo(r,'example'),true);for(const q of [{...r,private:false},{...r,archived:true},{...r,name:'CTI'},{...r,owner:{login:'other'}}])assert.equal(h.privateCeoRepo(q,'example'),false);assert.equal(h.ceoFreshness('2026-12-16T10:00:00Z',Date.parse('2026-12-16T15:00:00Z')),'current');assert.equal(h.ceoFreshness('2026-12-16T10:00:00Z',Date.parse('2026-12-18T15:00:00Z')),'stale')});
+
+const REV='a'.repeat(64),OTHER='b'.repeat(64),approval={approved:false,revision:REV,scope:'Example scope',result:'Example result'};
+test('approval details need scope, result and a version; nothing is approvable without them',()=>{
+ assert.equal(h.validApproval(approval),true);assert.equal(h.validApproval({...approval,consequences:'None',depends:[{id:'T-1',title:'Example',met:false}]}),true);
+ for(const x of [undefined,null,{...approval,scope:' '},{...approval,result:''},{...approval,revision:'abc'},{...approval,revision:[REV]},{...approval,approved:'yes'},{...approval,approved_revision:'x'},{...approval,depends:[{id:'T-1'}]},{...approval,scope:'x'.repeat(4001)}])assert.equal(h.validApproval(x),false);
+ assert.equal(h.approvalState({status:'Redo'}),'unknown');assert.equal(h.approvalState({status:'Backlog',approval:{...approval,scope:''}}),'unknown')});
+test('only an unapproved or changed task that has not started waits for approval',()=>{
+ const s=(status,over)=>h.approvalState({status,approval:{...approval,...over}});
+ assert.equal(s('Redo'),'pending');assert.equal(s('Backlog'),'pending');assert.equal(s('Redo',{approved:true}),'approved');assert.equal(s('Redo',{approved:true,approved_revision:REV}),'approved');assert.equal(s('Redo',{approved:true,approved_revision:OTHER}),'changed');
+ for(const [status,expect] of [['Pågår','running'],['Blockerad','blocked'],['Granskning','review'],['Klar','done']])assert.equal(s(status),expect);
+ const saved={phase:'saved',revision:REV};assert.equal(h.approvalState({status:'Redo',approval},saved),'approved');assert.equal(h.approvalState({status:'Redo',approval},{...saved,phase:'waiting'}),'pending');assert.equal(h.approvalState({status:'Redo',approval:{...approval,revision:OTHER}},saved),'pending')});
+test('a decision counts only when confirmed by Notion for the same request, task and version',()=>{
+ const d={id:'d1',task:'T-1',revision:REV},x={schema:'nexus.decision.v1',decision_id:'d1',task_id:'T-1',revision:REV,outcome:'approved',notion_confirmed:true,status:'Redo',by:'example',decided_at:'2026-12-17T10:00:00Z'};
+ assert.equal(h.validDecision(x,d),true);assert.equal(h.validDecision({...x,outcome:'already'},d),true);
+ for(const over of [{notion_confirmed:false},{notion_confirmed:undefined},{decision_id:'d2'},{task_id:'T-2'},{revision:OTHER},{outcome:'ok'},{outcome:'constructor'},{status:'Approved'},{decided_at:'x'},{by:null},{schema:'other'}])assert.equal(h.validDecision({...x,...over},d),false,JSON.stringify(over));
+ for(const outcome of ['changed','denied','not_allowed','write_failed'])assert.equal(h.validDecision({schema:x.schema,decision_id:'d1',task_id:'T-1',revision:REV,outcome},d),true)});
+test('the public app contains no Notion API access and the approval token is never assigned to the session',()=>{
+ const app=fs.readFileSync('app.js','utf8'),html=fs.readFileSync('index.html','utf8');for(const s of [source,app,html])assert.doesNotMatch(s,/api\.notion\.com|\bntn_|\bsecret_[A-Za-z0-9]{8}/);
+ assert.match(html,/connect-src 'self' https:\/\/api\.github\.com;/);const fn=source.slice(source.indexOf('async function sendDecision('),source.indexOf('const DECISION_FAILED='));assert.ok(fn.length>200);assert.doesNotMatch(fn,/localStorage|sessionStorage|indexedDB|console|[^.\w]token=/)});
