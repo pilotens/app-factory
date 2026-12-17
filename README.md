@@ -119,3 +119,16 @@ Four destinations: **Hem** (what needs the owner, latest CTI, changes since the 
 - App address, manifest, icon and all existing storage keys are unchanged.
 
 Tests: `node --test tests/*.test.cjs`, and with Playwright/Chromium `node tests/browser/session.e2e.mjs` and `node tests/browser/ui.e2e.mjs`.
+
+## App Factory v5.1 — approve work start
+
+**Real approvals are not switched on.** The private side does not exist yet: `docs/nexus-approval.md` lists what it must do and what is missing. Until then the app shows what waits and links to the task in Notion.
+
+- **Hem** lists up to two tasks under "Väntar på ditt godkännande"; **Drift → Arbetskö** lists all of them. The detail view shows who does the work, scope, expected result, consequences, unmet dependencies and the Notion page, and whether it concerns work start or review of a result. Only work start can be approved.
+- This needs an optional `approval` object per task in the overview. Without it the app says that approval is unknown and links to Notion. It never guesses.
+- Running, blocked, approved and finished tasks have no approve button. A task changed after approval asks again.
+- "Godkänt i Notion" appears only after a confirmation for the same request, task and version. Lost connections and timeouts are shown as "Inget svar ännu".
+- Approving needs a separate fine-grained token, typed or filled in for each decision. It is held only while the request is sent and is never stored. The seven-day session stays read-only. As with the session, a script on the shared origin `pilotens.github.io` could read a token while it is typed.
+- Approval covers work start only, never purchases, messages, permissions, merge or publication.
+
+Tests: `node tests/browser/approval.e2e.mjs` runs the flow in Chromium against a synthetic decision service (`tests/browser/approval-service.mjs`). It proves nothing about the real workflow, GitHub Actions, Notion, WebKit or a physical iPhone.
