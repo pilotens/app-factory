@@ -64,4 +64,13 @@ await scenario('existing passphrase vault starts the session on unlock and survi
 await scenario('no plaintext token anywhere in the browser profile',async({open,close,dir})=>{
  const p=await open();await login(p);await p.waitForTimeout(300);await close();const hit=[];
  (function walk(d){for(const f of fs.readdirSync(d,{withFileTypes:true})){const q=path.join(d,f.name);if(f.isDirectory())walk(q);else if(f.isFile()){const raw=fs.readFileSync(q);if(raw.includes(TOKEN)||raw.includes(Buffer.from(TOKEN,'utf16le')))hit.push(q)}}})(dir);assert.deepEqual(hit,[])});
+// NEXUS-024: the exact 167/168 hour boundary, reopening, network loss and the write lock, with read times shown.
+await scenario('167 h: reopen and offline keep a read-only session; 168 h ends it',async({open,close,api})=>{
+ const H=36e5;let p=await open();await login(p);const a=await st(p);await close();
+ p=await open({at:a.expires-H});let s=await st(p);assert.ok(s.connected&&s.remembered&&!s.write);assert.equal(s.expires,a.expires,'reopening must not extend');
+ assert.match(await p.locator('.age').first().textContent(),/Arbetskö sammanställd .*, läst /);
+ assert.match(await p.evaluate(()=>gh('/repos/example/demo-app/issues',{title:'x'}).catch(e=>e.message)),/endast läsning/);assert.equal(api.writes.length,0);await close();
+ api.offline=true;p=await open({at:a.expires-H});s=await st(p);assert.ok(s.connected&&s.remembered);assert.match(s.notice,/fortfarande inloggad/);
+ const home=await p.locator('#content').textContent();assert.doesNotMatch(home,/Inget väntar|ej analyserat/);await close();api.offline=false;
+ p=await open({at:a.expires});s=await st(p);assert.ok(!s.connected);assert.match(s.notice,/upphört/);assert.equal(s.marker,null);assert.equal(await rows(p),0);assert.equal(api.writes.length,0)});
 site.close();console.log(passed+' passed');

@@ -57,12 +57,13 @@ const boundedArray=(v,n,check)=>Array.isArray(v)&&v.length<=n&&v.every(check);
 const record=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const validMetric=v=>record(v)&&boundedText(v.label,100)&&(Number.isFinite(v.value)||boundedText(v.value,100));
 const validBar=v=>record(v)&&boundedText(v.label,150)&&boundedText(v.caption||'',500)&&boundedArray(v.entries,40,e=>Array.isArray(e)&&e.length===2&&boundedText(e[0],150)&&Number.isFinite(e[1])&&e[1]>=0);
-const validReport=v=>record(v)&&['daily','monthly','radar'].includes(v.kind)&&/^\d{4}-\d{2}(-\d{2})?$/.test(v.period)&&boundedText(v.title,200)&&boundedText(v.summary,8000)&&boundedText(v.url||'',300)&&boundedText(v.limitations||'',3000)&&boundedArray(v.metrics,20,validMetric)&&boundedArray(v.bars,8,validBar)&&boundedArray(v.findings,20,f=>record(f)&&boundedText(f.title,200)&&boundedText(f.assessment,4000)&&boundedText(f.confidence||'',300));
+const validReport=v=>record(v)&&['daily','monthly','radar'].includes(v.kind)&&/^\d{4}-\d{2}(-\d{2})?$/.test(v.period)&&boundedText(v.title,200)&&boundedText(v.summary,8000)&&boundedText(v.url||'',300)&&boundedText(v.limitations||'',3000)&&(v.source_generated_at===undefined||boundedText(v.source_generated_at,64)&&Number.isFinite(Date.parse(v.source_generated_at)))&&boundedArray(v.metrics,20,validMetric)&&boundedArray(v.bars,8,validBar)&&boundedArray(v.findings,20,f=>record(f)&&boundedText(f.title,200)&&boundedText(f.assessment,4000)&&boundedText(f.confidence||'',300));
 function validCeo(x){
  return record(x)&&x.schema==='appfactory.ceo.v1'&&boundedText(x.generated_at,64)&&Number.isFinite(Date.parse(x.generated_at))&&boundedArray(x.projects,200,p=>record(p)&&boundedText(p.name,100)&&boundedArray(p.domains,10,d=>boundedText(d,40))&&boundedText(p.state,100)&&boundedText(p.github||'',300)&&boundedText(p.notion||'',300))&&boundedArray(x.tasks,200,t=>record(t)&&boundedText(t.id,50)&&boundedText(t.title,200)&&CEO_STATUSES.includes(t.status)&&boundedText(t.owner,50)&&boundedText(t.priority,20)&&boundedText(t.url||'',300))&&boundedArray(x.agents,20,a=>record(a)&&boundedText(a.name,100)&&boundedText(a.status,100)&&boundedText(a.heartbeat||'',100)&&boundedText(a.next||'',200)&&boundedText(a.blockers||'',1000)&&boundedText(a.notion||'',100)&&boundedText(a.github||'',100)&&boundedText(a.url||'',300))&&boundedArray(x.reports,120,validReport)&&boundedArray(x.decisions,40,d=>record(d)&&boundedText(d.title,200)&&boundedText(d.description,1000)&&boundedText(d.url||'',300))&&boundedArray(x.sources,20,d=>record(d)&&boundedText(d.name,100)&&boundedText(d.status,200)&&boundedText(d.url||'',300));
 }
 function privateCeoRepo(r,owner){return record(r)&&r.private===true&&!r.archived&&String(r.name).toLowerCase()===CEO_REPO&&String(r.owner?.login).toLowerCase()===String(owner).toLowerCase()&&r.default_branch==='main'}
-function ceoFreshness(stamp,now=Date.now()){let age=now-Date.parse(stamp);return !Number.isFinite(age)||age< -300000?'unknown':age>36*3600000?'stale':'current'}
+// The file's age says when it was compiled, not that task statuses still hold. Under 36 h is only 'recent'.
+function ceoFreshness(stamp,now=Date.now()){let age=now-Date.parse(stamp);return !Number.isFinite(age)||age< -300000?'unknown':age>36*3600000?'stale':'recent'}
 function ceoExternal(url,label){return notionReportLink(url,label)||(()=>{try{const u=new URL(String(url));if(u.protocol!=='https:'||u.hostname!=='github.com'||u.username||u.password||u.port||u.search||u.hash)return null;return link(label+' ↗',u.href)}catch{return null}})()}
 function ceoRow(title,desc,url){let a=ceoExternal(url,'Öppna');return row(title,desc,a||undefined)}
 async function readSnapshot(gen){
@@ -74,7 +75,7 @@ async function readSnapshot(gen){
   if(!validCeo(data))throw Error('Sammanställningen i nexus-ops har ett format som appen inte känner igen.');
  }catch(e){data=null;problem=failure(e)}
  if(gen!==state.generation)return;
- if(data)state.executive=data;[state.executiveKind,state.executiveError]=problem;
+ if(data){state.executive=data;state.executiveReadAt=Date.now()}[state.executiveKind,state.executiveError]=problem;
 }
 // Collection index from the authorized private CTI repository. Shows what is collected, never claims analysis.
 async function readCollection(gen){
@@ -82,7 +83,7 @@ async function readCollection(gen){
  if(cti)try{
   const index=await archiveRead(cti,gen,'reports/archive-index.json','cti-results');
   if(!validArchive(index))throw Error('Ogiltigt CTI-arkiv');
-  const period=index.latest_day,m=index.daily[period];result={period,metric:m,generated_at:m?.generated_at,daily:index.daily,monthly:index.monthly};kind='';
+  const period=index.latest_day,m=index.daily[period];result={period,metric:m,generated_at:m?.generated_at,read_at:Date.now(),daily:index.daily,monthly:index.monthly};kind='';
  }catch(e){kind=failure(e)[0]}
  if(gen!==state.generation)return;
  if(result||kind!=='offline')state.executiveCti=result;state.collectionKind=kind;
@@ -94,11 +95,15 @@ async function refreshExecutive(gen=state.generation){
  state.executiveBusy=false;state.executiveCheckedAt=Date.now();paint();
 }
 const PROBLEM={offline:'Offline',denied:'Saknar behörighet',error:'Läsfel'};
+// Three separate times: when the queue was compiled, when this app read it, and when CTI was collected.
 function dataAge(){
- const x=state.executive,p=el('p','age');
- if(!x)return p;
- const old=ceoFreshness(x.generated_at)!=='current';
- p.append(el('span',old?'warn':'','Uppgifter från '+when(x.generated_at)+(old?' (gamla)':'')));
+ const x=state.executive,c=state.executiveCti,p=el('p','age');
+ if(x){
+  const old=ceoFreshness(x.generated_at)!=='recent';
+  p.append(el('span',old?'warn':'','Arbetskö sammanställd '+when(x.generated_at)+(old?' (gamla)':'')+(state.executiveReadAt?', läst '+when(state.executiveReadAt):'')));
+  if(!old)p.append(el('span','muted','Status bekräftas i Notion'));
+ }
+ if(x||c)p.append(el('span','',c?.generated_at?'CTI-insamling '+when(c.generated_at):'CTI-insamling: '+(state.executiveCti?'okänd tid':(PROBLEM[state.collectionKind]||'ej läst').toLowerCase())));
  if(state.executiveError)p.append(el('span','warn','Ny hämtning misslyckades: '+(PROBLEM[state.executiveKind]||'Läsfel').toLowerCase()));
  return p
 }
@@ -108,17 +113,36 @@ function snapshotProblem(){
  return section(PROBLEM[state.executiveKind]||'Inga uppgifter hämtade',el('p','warn',state.executiveError||'Sammanställningen är inte hämtad ännu.'),el('p','',state.executiveKind==='offline'?'Försök igen när du har kontakt.':'Token behöver Contents: read för det privata repot nexus-ops.'),add(el('div','buttons'),btn('Försök igen',refresh),...(state.executiveKind==='denied'?[link('Ändra token på GitHub ↗','https://github.com/settings/personal-access-tokens')]:[])))
 }
 const people=x=>{const agents=new Set(x.agents.map(a=>a.name.toLowerCase()));return t=>!agents.has(t.owner.toLowerCase())};
+const byPriority=(a,b)=>a.priority.localeCompare(b.priority)||a.id.localeCompare(b.id);
+// Revisions of one task (…-R1, …-R2): the highest number is active, older ones are history and never a prompt.
+const revisionOf=id=>{const m=/^(.+)-R(\d+)$/i.exec(id);return m?[m[1].toUpperCase(),Number(m[2])]:null};
+function replacedRevisions(tasks){
+ const top=new Map(),out=new Map();
+ for(const t of tasks){const r=revisionOf(t.id);if(r&&!(top.get(r[0])?.[1]>=r[1]))top.set(r[0],[t.id,r[1]])}
+ for(const t of tasks){const r=revisionOf(t.id);if(r&&top.get(r[0])[1]>r[1])out.set(t.id,top.get(r[0])[0])}
+ return out
+}
+const taskLine=t=>t.id+' · '+t.status+' · '+t.owner;
 // Ordered: owner decisions, blockers, reviews, failed runs, then the owner's own urgent tasks.
+// One prompt per page: a task whose page is a decision's page is shown with that decision.
+// The decision's reviewed text is kept as written; the task only adds its id and status on a separate line.
 function attention(){
- const x=state.executive,out=[];
+ const x=state.executive,out=[],seen=new Map();
+ const put=(item,t)=>{
+  const f=item.url&&seen.get(item.url);
+  if(f){if(t&&!f.task)f.task=taskLine(t);return}
+  if(t&&item.decision)item.task=taskLine(t);if(item.url)seen.set(item.url,item);out.push(item)
+ };
  if(x){
-  const mine=people(x),by=(a,b)=>a.priority.localeCompare(b.priority)||a.id.localeCompare(b.id),tasks=x.tasks.slice().sort(by);
-  for(const d of x.decisions)out.push({title:d.title,why:'Beslut. '+d.description,url:d.url});
-  for(const t of tasks.filter(t=>t.status==='Blockerad'))out.push({title:t.title,why:'Blockerad. Ansvarig: '+t.owner+'.',url:t.url});
-  for(const t of tasks.filter(t=>t.status==='Granskning'&&mine(t)))out.push({title:t.title,why:'Väntar på granskning. Ansvarig: '+t.owner+'.',url:t.url});
- }
- for(const r of state.repos)if(getPrefs(r).enabled&&status(r)[0]==='bad')out.push({title:r.name,why:'Senaste körningen: '+status(r)[1].toLowerCase()+'.',open:()=>operationDialog(r)});
- if(x){const mine=people(x);for(const t of x.tasks.filter(t=>t.priority==='P0'&&mine(t)&&['Redo','Pågår'].includes(t.status)))out.push({title:t.title,why:t.status+'. Ansvarig: '+t.owner+'.',url:t.url})}
+  const mine=people(x),replaced=replacedRevisions(x.tasks),tasks=x.tasks.filter(t=>!replaced.has(t.id)).sort(byPriority),used=new Set();
+  const linked=d=>{const t=tasks.find(t=>t.url&&t.url===d.url&&!used.has(t.id));if(t)used.add(t.id);return t};
+  for(const d of x.decisions){const t=linked(d);put({title:d.title,why:'Beslut. '+d.description,url:d.url,decision:true},t)}
+  const task=(t,why)=>{if(used.has(t.id))return;used.add(t.id);put({title:t.title,why,url:t.url},t)};
+  for(const t of tasks.filter(t=>t.status==='Blockerad'))task(t,'Blockerad. Ansvarig: '+t.owner+'.');
+  for(const t of tasks.filter(t=>t.status==='Granskning'&&mine(t)))task(t,'Gäller granskning av ett resultat, inte arbetsstart. Ansvarig: '+t.owner+'.');
+  for(const r of state.repos)if(getPrefs(r).enabled&&status(r)[0]==='bad')out.push({title:r.name,why:'Senaste körningen: '+status(r)[1].toLowerCase()+'.',open:()=>operationDialog(r)});
+  for(const t of tasks.filter(t=>t.priority==='P0'&&mine(t)&&['Redo','Pågår'].includes(t.status)))task(t,t.status+'. Ansvarig: '+t.owner+'.');
+ }else for(const r of state.repos)if(getPrefs(r).enabled&&status(r)[0]==='bad')out.push({title:r.name,why:'Senaste körningen: '+status(r)[1].toLowerCase()+'.',open:()=>operationDialog(r)});
  return out
 }
 function attentionAction(a,cls=''){
@@ -126,14 +150,34 @@ function attentionAction(a,cls=''){
  const l=ceoExternal(a.url,'Öppna uppgiften');if(l){l.className='launch-link '+cls;return l}
  return btn('Visa i arbetskön',()=>go('queue'),cls)
 }
+function attentionRow(a){const r=row(a.title,a.why,attentionAction(a));if(a.task)r.firstChild.append(el('p','muted',a.task));return r}
 const reportList=kind=>(state.executive?.reports||[]).filter(r=>r.kind===kind).sort((a,b)=>b.period.localeCompare(a.period));
-// One answer per date: analysed, only collected, missing, or not readable.
+// When the collection an analysis was built on was made: the explicit field, otherwise a version stamp written
+// in the report's own captions. Empty when unknown; an unknown version is never assumed to match the latest data.
+const STAMP=/(?:insamlingsversion|rapportversion|källversion)\D{0,30}?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))/i;
+function reportSource(r){
+ if(r.source_generated_at&&Number.isFinite(Date.parse(r.source_generated_at)))return r.source_generated_at;
+ for(const t of [...r.bars.map(b=>b.caption||''),r.limitations||'',r.summary]){const m=STAMP.exec(t);if(m&&Number.isFinite(Date.parse(m[1])))return m[1]}
+ return ''
+}
+const sourceText=(r,collected)=>{const at=reportSource(r);return (at?'Bygger på insamling '+when(at):'Källversion okänd')+(collected?.generated_at?' · senaste insamling '+when(collected.generated_at):'')};
+// Whether the overview with analyses was read in full this time. If not, a missing analysis is unknown, not absent.
+const snapshotUnread=()=>!state.executive||!!state.executiveError;
+// One answer per date: analysed (on the latest or an older collection), only collected, missing, or not readable.
+// Several reports for one date are all kept; a later one never replaces the text of another.
 function reportState(kind,period){
- const analysis=reportList(kind).find(r=>r.period===period),set=kind==='daily'?state.executiveCti?.daily:state.executiveCti?.monthly,collected=set&&Object.hasOwn(set,period)?set[period]||{}:null;
- if(analysis)return {status:'analysed',label:'Analys klar',cls:'good',analysis,collected};
- if(collected)return {status:'collected',label:'Insamlat men ej analyserat',cls:'warn',collected};
+ const analyses=reportList(kind).filter(r=>r.period===period),set=kind==='daily'?state.executiveCti?.daily:state.executiveCti?.monthly,collected=set&&Object.hasOwn(set,period)?set[period]||{}:null;
+ if(analyses.length){
+  const latest=Date.parse(collected?.generated_at),known=analyses.filter(r=>reportSource(r)),analysis=known[0]||analyses[0];
+  const base={analysis,analyses,collected};
+  if(known.some(r=>latest-Date.parse(reportSource(r))>60000))return {...base,status:'older',label:'Äldre insamling analyserad, nyare data finns',cls:'warn'};
+  if(Number.isFinite(latest)&&!known.length)return {...base,status:'analysed',label:'Analys finns, källversion okänd',cls:'warn'};
+  return {...base,status:'analysed',label:'Analys klar',cls:'good'};
+ }
+ if(collected)return snapshotUnread()?{status:'collected',label:'Insamlat, analysläge okänt',cls:'warn',collected,unknown:true}:{status:'collected',label:'Insamlat men ej analyserat',cls:'warn',collected};
  const kinds=[...(state.executive?[]:[state.executiveKind]),...(state.executiveCti?[]:[state.collectionKind])].filter(Boolean);
  if(kinds.length)return {status:'unreadable',label:kinds.includes('offline')?'Offline':kinds.includes('denied')?'Saknar behörighet':'Läsfel',cls:'warn'};
+ if(state.executiveError)return {status:'unreadable',label:'Analysläge okänt',cls:'warn'};
  return {status:'missing',label:'Ingen rapport för valt datum',cls:'muted'}
 }
 function openLatestCti(){
@@ -146,7 +190,7 @@ const reportName=r=>(r.kind==='radar'?'Produktradar, ':r.kind==='monthly'?'CTI, 
 function openReader(r){
  const body=$('#detailbody');state.detail++;$('#detailtitle').textContent=reportName(r);
  const list=reportList(r.kind),at=list.indexOf(r),article=el('article','reader');
- article.append(el('p','lead',r.summary));
+ article.append(el('p','muted',sourceText(r,(r.kind==='daily'?state.executiveCti?.daily:state.executiveCti?.monthly)?.[r.period])),el('p','lead',r.summary));
  if(r.findings.length){article.append(el('h3','','Bedömningar'));for(const f of r.findings)article.append(el('h4','',f.title),el('p','',f.assessment),...(f.confidence?[el('p','muted','Konfidens: '+f.confidence)]:[]))}
  if(r.metrics.length)article.append(el('h3','','Nyckeltal'),metricList(r.metrics));
  for(const b of r.bars)article.append(archiveBars(b.label,b.entries,b.caption||''));
@@ -160,7 +204,7 @@ function sinceLast(){
  const t=state.since,x=state.executive,c=state.executiveCti,items=[];if(!t||!state.updated)return null;
  const day=localDay(new Date(t)),made=x?Date.parse(x.generated_at):0;
  for(const r of x?.reports||[])if(r.kind!=='monthly'&&r.period>=day&&made>t&&!(r.kind==='daily'&&Date.parse(c?.daily?.[r.period]?.generated_at)<=t))items.push(navRow(reportName(r),'Ny rapport',()=>openReader(r)));
- if(c&&Date.parse(c.generated_at)>t&&!reportList('daily').some(r=>r.period===c.period))items.push(navRow('CTI-insamling, '+dayName(c.period),'Ej analyserad ännu',()=>{state.reportTab='cti';state.reportKind='daily';state.reportPeriod=c.period;go('reports')}));
+ if(c&&Date.parse(c.generated_at)>t&&!reportList('daily').some(r=>r.period===c.period))items.push(navRow('CTI-insamling, '+dayName(c.period),snapshotUnread()?'Analysläge okänt':'Ej analyserad ännu',()=>{state.reportTab='cti';state.reportKind='daily';state.reportPeriod=c.period;go('reports')}));
  const shown=state.repos.filter(r=>getPrefs(r).enabled),runs=shown.filter(r=>Date.parse(r.ci?.data?.updated_at)>t),code=shown.filter(r=>Date.parse(r.pushed_at)>t);
  const names=rs=>rs.slice(0,3).map(r=>r.name).join(', ')+(rs.length>3?' och '+(rs.length-3)+' till':'');
  if(runs.length){const bad=runs.filter(r=>status(r)[0]==='bad').length;items.push(navRow(runs.length+(runs.length===1?' app har':' appar har')+' nya körningar',names(runs),()=>go('pipeline'),bad?bad+(bad===1?' misslyckad':' misslyckade'):'','bad'))}
@@ -171,8 +215,8 @@ function ctiCard(){
  const latest=reportList('daily')[0],c=state.executiveCti,box=section('Senaste CTI');
  if(!state.connected){box.append(el('p','','Rapporterna öppnas i Notion. Logga in med GitHub för att läsa dem här.'));return box}
  if(!latest&&!c){box.append(el('p',state.busy?'':'warn',state.busy?'Hämtar…':reportState('daily','').label+'.'));return box}
- if(latest)box.append(add(el('p','status-line'),el('strong','',dayName(latest.period)),el('span','good','Analys klar')),el('p','clamp',latest.summary));
- if(c&&(!latest||c.period>latest.period))box.append(add(el('p','status-line'),el('strong','',dayName(c.period)),el('span','warn','Insamlat men ej analyserat')));
+ if(latest){const q=reportState('daily',latest.period);box.append(add(el('p','status-line'),el('strong','',dayName(latest.period)),el('span',q.cls,q.label)),el('p','clamp',latest.summary),el('p','muted',sourceText(q.analysis,q.collected)))}
+ if(c&&(!latest||c.period>latest.period))box.append(add(el('p','status-line'),el('strong','',dayName(c.period)),el('span','warn',snapshotUnread()?'Insamlat, analysläge okänt':'Insamlat men ej analyserat')),...(c.generated_at?[el('p','muted','Insamling '+when(c.generated_at))]:[]));
  return box
 }
 function home(root){
@@ -180,10 +224,10 @@ function home(root){
  if(signedIn)root.append(dataAge());
  if(!signedIn)root.append(promptConnect());
  else if(list.length){
-  const [first,...rest]=list,next=add(el('section','next'),el('h2','',first.title),el('p','clamp',first.why),attentionAction(first,'primary'));
-  if(rest.length){const more=fold(rest.length+' till behöver dig');for(const a of rest.slice(0,5))more.append(row(a.title,a.why,attentionAction(a)));if(rest.length>5)more.append(btn('Visa alla i arbetskön',()=>go('queue')));next.append(more)}
+  const [first,...rest]=list,next=add(el('section','next'),el('h2','',first.title),el('p','clamp',first.why),...(first.task?[el('p','muted',first.task)]:[]),attentionAction(first,'primary'));
+  if(rest.length){const more=fold(rest.length+' till behöver dig');for(const a of rest.slice(0,5))more.append(attentionRow(a));if(rest.length>5)more.append(btn('Visa alla i arbetskön',()=>go('queue')));next.append(more)}
   root.append(next)
- }else if(x)root.append(add(el('section','next calm'),el('h2','','Inget väntar på dig'),el('p','','Inga beslut, blockerare, granskningar eller misslyckade körningar i det som kunde läsas.')));
+ }else if(x)root.append(add(el('section','next calm'),el('h2','','Inget väntar på dig'),el('p','','Inga beslut, blockerare, granskningar eller misslyckade körningar i arbetskön från '+when(x.generated_at)+'. Aktuell status finns i Notion.')));
  if(signedIn&&!x)root.append(snapshotProblem());
  const notion=notionReportLink(notionAddress(),'Öppna senaste CTI');
  const cti=!signedIn||(!reportList('daily').length&&!state.executiveCti)?notion||btn('Öppna senaste CTI',openLatestCti):btn('Öppna senaste CTI',openLatestCti);
@@ -212,8 +256,10 @@ function reports(root){
  }
  root.append(segment('Rapporttyp',[['daily','Dag'],['monthly','Månad']],kind,k=>{state.reportKind=k;state.reportPeriod='';render()}),picker);
  const q=reportState(kind,period),cti=state.repos.find(eligibleIntegrationRepo),box=section(dayName(period),el('p','state '+q.cls,q.label));
- if(q.analysis){const r=q.analysis;box.append(el('p','clamp long',r.summary),btn('Läs rapporten',()=>openReader(r),'primary'),metricList(r.metrics.slice(0,4)));if(q.collected&&cti)box.append(btn('Visa insamlingen',()=>archiveDialog(cti,period)))}
- else if(q.status==='collected'){const m=q.collected;box.append(el('p','','Källorna är hämtade, men ingen analys finns i sammanställningen.'));if(kind==='daily')box.append(metricList([['IOC-kandidater',m.ioc_candidates],['ATT&CK',m.techniques],['Aktörsomnämnanden',m.actors],['Extraherade dokument',(m.extracted??'–')+'/'+(m.documents??'–')]].map(([label,value])=>({label,value:value??'–'}))));if(cti)box.append(btn('Visa insamlingen',()=>archiveDialog(cti,period),'primary'))}
+ if(q.analysis){const r=q.analysis;box.append(el('p','muted',sourceText(r,q.collected)),el('p','clamp long',r.summary),btn('Läs rapporten',()=>openReader(r),'primary'),metricList(r.metrics.slice(0,4)));
+  const others=q.analyses.filter(x=>x!==r);if(others.length)box.append(el('h3','','Fler rapporter för dagen'),...others.map(x=>navRow(x.title,sourceText(x),()=>openReader(x))));
+  if(q.collected&&cti)box.append(btn('Visa insamlingen',()=>archiveDialog(cti,period)))}
+ else if(q.status==='collected'){const m=q.collected;box.append(el('p','',q.unknown?'Källorna är hämtade. Sammanställningen med analyser kunde inte läsas, så det är okänt om en analys finns.':'Källorna är hämtade, men ingen analys finns i sammanställningen.'),...(m.generated_at?[el('p','muted','Insamling '+when(m.generated_at))]:[]));if(kind==='daily')box.append(metricList([['IOC-kandidater',m.ioc_candidates],['ATT&CK',m.techniques],['Aktörsomnämnanden',m.actors],['Extraherade dokument',(m.extracted??'–')+'/'+(m.documents??'–')]].map(([label,value])=>({label,value:value??'–'}))));if(cti)box.append(btn('Visa insamlingen',()=>archiveDialog(cti,period),'primary'))}
  else if(q.status==='unreadable')box.append(el('p','',state.executiveError||'Det privata CTI-repot går inte att läsa med den här inloggningen.'),btn('Försök igen',refresh));
  else{const near=all.filter(p=>p!==period).slice(0,3);if(near.length)box.append(el('p','','Senaste rapporterna:'),add(el('div','buttons'),...near.map(p=>btn(dayName(p),()=>choose(p)))))}
  root.append(box);
@@ -228,15 +274,20 @@ function radarReports(root){
  if(older.length){const p=section('Tidigare');for(const r of older)p.append(navRow(dayName(r.period),'',()=>openReader(r)));root.append(p)}
 }
 
+// Decision view: decisions with the task they concern, open work by status, replaced revisions as history,
+// and the review material listed in the overview's sources (appfactory.ceo.v1, no new fields needed).
 function queue(root){
  if(!state.connected){root.append(promptConnect());return}
  const x=state.executive;root.append(dataAge());if(!x){root.append(snapshotProblem());return}
- const item=(title,desc,url)=>{const a=ceoExternal(url,'Öppna');if(a)a.setAttribute('aria-label','Öppna '+title+' i ny flik');return row(title,desc,a||undefined)};
- if(x.decisions.length){const p=section('Beslut');for(const d of x.decisions)p.append(item(d.title,d.description,d.url));root.append(p)}
+ const item=(title,desc,url,note)=>{const a=ceoExternal(url,'Öppna');if(a)a.setAttribute('aria-label','Öppna '+title+' i ny flik');const r=row(title,desc,a||undefined);if(note)r.firstChild.append(el('p','muted',note));return r};
+ const replaced=replacedRevisions(x.tasks),active=x.tasks.filter(t=>!replaced.has(t.id)),decided=new Map();
+ if(x.decisions.length){const p=section('Beslut');for(const d of x.decisions){const t=active.find(t=>t.url&&t.url===d.url&&!decided.has(t.id));if(t)decided.set(t.id,d.title);p.append(item(d.title,d.description,d.url,t?'Gäller '+taskLine(t):''))}root.append(p)}
  const open=['Blockerad','Granskning','Pågår','Redo','Backlog'];let any=false;
- for(const k of [...open,'Klar']){const list=x.tasks.filter(t=>t.status===k).sort((a,b)=>a.priority.localeCompare(b.priority)||a.id.localeCompare(b.id));if(!list.length)continue;any=true;
-  const rows=list.map(t=>item(t.title,t.id+', '+t.priority+', '+t.owner,t.url));root.append(['Backlog','Klar'].includes(k)?fold(k+' ('+list.length+')',...rows):section(k+' ('+list.length+')',...rows))}
- if(!any)root.append(section('Arbetskön är tom',el('p','','Inga uppgifter i sammanställningen.')))
+ for(const k of [...open,'Klar']){const list=active.filter(t=>t.status===k).sort(byPriority);if(!list.length)continue;any=true;
+  const rows=list.map(t=>item(t.title,t.id+', '+t.priority+', '+t.owner,t.url,decided.has(t.id)?'Se beslutet ovan: '+decided.get(t.id):''));root.append(['Backlog','Klar'].includes(k)?fold(k+' ('+list.length+')',...rows):section(k+' ('+list.length+')',...rows))}
+ if(replaced.size)root.append(fold('Historik, ersatta revisioner ('+replaced.size+')',...x.tasks.filter(t=>replaced.has(t.id)).map(t=>item(t.title,t.id+', ersatt av '+replaced.get(t.id)+'. Ingen åtgärd.',t.url))));
+ if(!any)root.append(section('Arbetskön är tom',el('p','','Inga uppgifter i sammanställningen.')));
+ if(x.sources.length)root.append(fold('Underlag och granskningspaket ('+x.sources.length+')',...x.sources.map(q=>item(q.name,q.status,q.url))))
 }
 
 function repoStatusMatch(r){return state.filter==='all'||(state.filter==='private'&&r.private)||(state.filter==='public'&&!r.private)||status(r)[0]===state.filter}

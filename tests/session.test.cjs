@@ -40,3 +40,11 @@ test('session starts without opt-in, stays read only and is revoked on logout',(
  assert.match(source,/function logout\(show=true,revoke=true\)\{if\(revoke\)clearTrustedSession/);
  assert.match(source,/response\.status===401&&state\.remembered/);
 });
+test('NEXUS-024: valid after 167 hours, ended at exactly 168 hours',async()=>{
+ const H=3600000,login=Date.UTC(2026,11,18,9,0),r=await h.sealSession('synthetic-read-only-token',login);
+ assert.equal(h.SESSION_DURATION,168*H);
+ assert.equal((await h.openSession(r,login+167*H)).secret,'synthetic-read-only-token');
+ assert.equal((await h.openSession(r,login+168*H-1)).secret,'synthetic-read-only-token');
+ await assert.rejects(h.openSession(r,login+168*H));
+ assert.equal(h.validSessionTime(r.created,r.expires,login+167*H),true);assert.equal(h.validSessionTime(r.created,r.expires,login+168*H),false);
+});
