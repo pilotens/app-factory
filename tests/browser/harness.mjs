@@ -9,10 +9,12 @@ const require=createRequire(import.meta.url);
 export const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright');
 const root=path.resolve(import.meta.dirname,process.env.APP_ROOT||'../..');
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.json':'application/json','.webmanifest':'application/manifest+json'};
-export async function serve(){
+// `files` replaces or edits served files for one test, e.g. {'sso.json':'{...}','index.html':t=>t.replace(...)}.
+export async function serve(files={}){
  const server=http.createServer((req,res)=>{const name=new URL(req.url,'http://x').pathname.replace(/^\/$/,'/index.html').slice(1);
-  if(!/^[\w.-]+$/.test(name)||!fs.existsSync(path.join(root,name))){res.writeHead(404);return res.end()}
-  res.writeHead(200,{'content-type':types[path.extname(name)]||'application/octet-stream','cache-control':'no-store'});res.end(fs.readFileSync(path.join(root,name)))});
+  if(!/^[\w.-]+$/.test(name)||!fs.existsSync(path.join(root,name))&&!(name in files)){res.writeHead(404);return res.end()}
+  const f=files[name],raw=typeof f==='string'?f:fs.existsSync(path.join(root,name))?fs.readFileSync(path.join(root,name)):'';
+  res.writeHead(200,{'content-type':types[path.extname(name)]||'application/octet-stream','cache-control':'no-store'});res.end(typeof f==='function'?f(String(raw)):raw)});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  return {url:'http://127.0.0.1:'+server.address().port+'/',close:()=>server.close()};
 }

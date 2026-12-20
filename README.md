@@ -145,3 +145,17 @@ Builds on 5.0 (`e3fc468`) and keeps the read-only mode. Nothing from draft PR 21
 - **Review material.** The work queue lists the overview's `sources` under "Underlag och granskningspaket", with links (Notion pages and github.com only).
 
 Tests: `tests/decisions.test.cjs` (synthetic data shaped like the 18 December overview: seven prompts on six pages before, five after), the 167/168-hour boundary in `tests/session.test.cjs`, and new browser scenarios in `tests/browser/ui.e2e.mjs` and `tests/browser/session.e2e.mjs`. Physical iPhone and WebKit are still not tested.
+
+## App Factory v5.2 — sign in with GitHub (no token to type)
+
+When `sso.json` names a relay, Settings shows **Logga in med GitHub**. The app shows an eight-character code and opens github.com/login/device; you paste the code and approve (GitHub Mobile asks for confirmation if github.com needs you to sign in). The app then receives a read-only user token from a GitHub App you own. The token lasts 8 hours and is renewed automatically with its refresh token; the pair is sealed in the same encrypted seven-day session as before. Lock ends it on the device. Writing (creating issues, approving work) still needs a token typed in below, as before.
+
+GitHub's sign-in endpoints cannot be called from a web page (no CORS), so a tiny relay is needed. `worker/sso-relay.mjs` is a Cloudflare Worker (free plan) that only forwards the three device-flow calls with the app's public client ID. It holds no secret, stores nothing, and answers only `ALLOWED_ORIGIN`.
+
+One-time setup:
+
+1. github.com/settings/apps/new: any name, homepage `https://pilotens.github.io/app-factory/`, **Webhook off**, **Enable Device Flow on**, keep *Expire user authorization tokens* on. Repository permissions, all **Read-only**: Actions, Contents, Issues, Pull requests, Metadata, Dependabot alerts, Code scanning alerts, Secret scanning alerts. Create, note the **Client ID**, then *Install App* on the repositories App Factory should show. No client secret or private key is needed.
+2. dash.cloudflare.com (free account): Workers & Pages → Create → Worker, paste `worker/sso-relay.mjs`, deploy. Under Settings → Variables add `CLIENT_ID` (step 1) and `ALLOWED_ORIGIN=https://pilotens.github.io`.
+3. Put the worker URL (e.g. `https://app-factory-sso.<name>.workers.dev`) in `sso.json` as `relay`, and add the same origin to `connect-src` in the CSP of `index.html`.
+
+Tests: `node --test tests/*.test.cjs` covers the relay and grant parsing; `node tests/browser/sso.e2e.mjs` covers sign-in, renewal, a 401 retry, decline, cancel, lock and a 320 px layout with a mocked relay. Not covered: a real GitHub App, a deployed worker and a physical iPhone.

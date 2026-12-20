@@ -22,13 +22,14 @@ jobs:
         run: |
           node --check app.js
           node --check operations.js
+          node --check sso.js
           node --test tests/*.test.cjs
-          node -e "const fs=require('node:fs');const m=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));for(const p of ['index.html','app.css','app.js','operations.js','version.json',...m.icons.map(i=>i.src)])if(!fs.existsSync(p))throw Error('Missing '+p)"
+          node -e "const fs=require('node:fs');const m=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));for(const p of ['index.html','app.css','app.js','operations.js','sso.js','sso.json','version.json',...m.icons.map(i=>i.src)])if(!fs.existsSync(p))throw Error('Missing '+p)"
       - name: Stage public assets only
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: |
           mkdir -p _site
-          cp index.html app.css app.js operations.js manifest.webmanifest icon.svg version.json _site/
+          cp index.html app.css app.js operations.js sso.js sso.json manifest.webmanifest icon.svg version.json _site/
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
