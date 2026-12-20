@@ -135,7 +135,7 @@ Tests: `node tests/browser/approval.e2e.mjs` runs the flow in Chromium against a
 
 ## NEXUS-024 — read times and a tidy decision view (local proposal on 5.0)
 
-Builds on 5.0 (`e3fc468`) and keeps the read-only mode. Nothing from draft PR 21 that approves work or needs write access is included.
+Read-only, built on 5.0 (`e3fc468`). It adds nothing that approves work or needs write access; that part is v5.1 above. Replaced revisions are left out of the approval list as well.
 
 - **Three separate times.** The work queue shows when the overview was compiled and when this app read it; the CTI line shows when the collection was made. An overview under 36 hours old is only "recent": the app says that status is confirmed in Notion, never that it is current. Over 36 hours it is marked old.
 - **Which collection a report analysed.** A report may carry `source_generated_at` (optional, schema stays `appfactory.ceo.v1`). Without it, the app reads a version stamp written in the report's own captions ("insamlingsversion …", "rapportversion …"). If a newer collection exists for the same day, the date reads "Äldre insamling analyserad, nyare data finns", with both times. If the version is unknown, it reads "Analys finns, källversion okänd". Counts from two collections are never added.

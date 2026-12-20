@@ -316,7 +316,7 @@ state.restoring=hasSessionMarker();if(savedCredential()&&!state.restoring)state.
 history.replaceState({view:state.view},'');
 
 // Check the public deployment independently of GitHub data synchronization.
-const APP_VERSION='5.1';
+const APP_VERSION='5.1.1';
 function reloadLatest(){if(confirm('Ladda om appen? En sparad sjudagarssession återansluts automatiskt.')){const u=new URL(location.href);u.searchParams.set('refresh',String(Date.now()));location.replace(u.href)}}
 function newerVersion(a,b){const p=String(a).split('.').map(Number),q=String(b).split('.').map(Number);if(!/^\d+\.\d+(?:\.\d+)?$/.test(String(a)))return false;for(let i=0;i<Math.max(p.length,q.length);i++){const d=(p[i]||0)-(q[i]||0);if(d!==0)return d>0}return false}
 let versionChecking=false;

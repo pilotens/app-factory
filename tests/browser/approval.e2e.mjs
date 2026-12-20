@@ -1,6 +1,6 @@
 // Owner approval of work start (NEXUS-017) in Chromium, against a synthetic decision service. No real approvals.
 import assert from 'node:assert/strict';
-import {scenarios,mockApi,login,rev,TOKEN} from './harness.mjs';
+import {scenarios,mockApi,approval,rev,TOKEN} from './harness.mjs';
 import {approvalService} from './approval-service.mjs';
 const {scenario,finish}=await scenarios(),OWNER='synthetic_approval_token';
 const withService=(opt,over)=>{const api=mockApi(over);api.approvals=approvalService(api,opt);return {api,init:'addEventListener("DOMContentLoaded",()=>{DECISION.poll=40;DECISION.wait=1500})'}};
@@ -75,6 +75,12 @@ await scenario('without a decision service: Notion shortcut, no approve button',
 await scenario('overview without approval details says so and never guesses',async p=>{
  assert.match(await p.locator('#content').innerText(),/3 uppdrag utan uppgift om godkännande/);await p.getByRole('button',{name:/utan uppgift om godkännande/}).click();assert.ok(await p.getByText('Godkännande okänt').isVisible());assert.equal(await p.getByText(/Väntar på ditt godkännande/).count(),0);
  await p.locator('summary',{hasText:'Backlog (2)'}).click();assert.ok(await p.getByRole('link',{name:/Öppna Bygg CSV-export/}).isVisible())},{api:(()=>{const a=mockApi();for(const t of a.overview.tasks)delete t.approval;return a})()});
+const revisions=info=>{const a=mockApi(),url=c=>'https://app.notion.com/p/'+c.repeat(32),x=info?{approval:approval()}:{};a.overview.tasks=[{id:'X-D-R1',title:'Rapport ett',status:'Redo',owner:'Agent A',priority:'P1',url:url('1'),...x},{id:'X-D-R2',title:'Rapport två',status:'Redo',owner:'Agent A',priority:'P1',url:url('2'),...x}];return a};
+await scenario('a replaced revision never waits for approval',async p=>{
+ for(const view of ['home','queue']){await p.evaluate(v=>go(v),view);const s=p.locator('section',{hasText:'Väntar på ditt godkännande'});await s.getByRole('button',{name:/Rapport två/}).waitFor();assert.equal(await s.getByRole('button').count(),1,view)}
+ assert.match(await p.locator('summary',{hasText:'Historik, ersatta revisioner'}).textContent(),/\(1\)/)},{api:revisions(true)});
+await scenario('a replaced revision is not counted as unknown either',async p=>{
+ assert.match(await p.locator('#content').innerText(),/1 uppdrag utan uppgift om godkännande/);await p.evaluate(()=>go('queue'));assert.match(await p.locator('#content').innerText(),/Ett uppdrag i Redo eller Backlog/)},{api:revisions(false)});
 await scenario('calm state is not shown while something waits for approval',async p=>{assert.equal(await p.getByText('Inget väntar på dig').count(),0);assert.ok(await p.getByRole('button',{name:/Bygg CSV-export/}).isVisible())},{api:(()=>{const a=mockApi({conclusions:{}});a.overview.decisions=[];a.overview.tasks=a.overview.tasks.filter(t=>t.id==='T-005');return a})()});
 await scenario('approval token is never stored, logged or kept; read session still cannot write',async(p,api)=>{
  const logs=[];p.on('console',m=>logs.push(m.text()));await open(p,'Bygg CSV-export');await confirm(p);await heading(p,'Godkänt i Notion').waitFor();
