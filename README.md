@@ -119,3 +119,16 @@ Four destinations: **Hem** (what needs the owner, latest CTI, changes since the 
 - App address, manifest, icon and all existing storage keys are unchanged.
 
 Tests: `node --test tests/*.test.cjs`, and with Playwright/Chromium `node tests/browser/session.e2e.mjs` and `node tests/browser/ui.e2e.mjs`.
+
+## NEXUS-024 — read times and a tidy decision view (local proposal on 5.0)
+
+Builds on 5.0 (`e3fc468`) and keeps the read-only mode. Nothing from draft PR 21 that approves work or needs write access is included.
+
+- **Three separate times.** The work queue shows when the overview was compiled and when this app read it; the CTI line shows when the collection was made. An overview under 36 hours old is only "recent": the app says that status is confirmed in Notion, never that it is current. Over 36 hours it is marked old.
+- **Which collection a report analysed.** A report may carry `source_generated_at` (optional, schema stays `appfactory.ceo.v1`). Without it, the app reads a version stamp written in the report's own captions ("insamlingsversion …", "rapportversion …"). If a newer collection exists for the same day, the date reads "Äldre insamling analyserad, nyare data finns", with both times. If the version is unknown, it reads "Analys finns, källversion okänd". Counts from two collections are never added.
+- **Unknown stays unknown.** If the overview could not be read (or the last refresh failed), a collected day reads "Insamlat, analysläge okänt", not "ej analyserat".
+- **One prompt per page.** A decision and a task with the same Notion page become one prompt. The decision's reviewed text is shown as written; the task only adds `id · status · owner` on its own line, so newer task data cannot replace it. Several reports for one date are all listed; a later one never replaces another.
+- **Replaced revisions.** For task IDs ending in `-R<n>`, the highest number is the active revision. Older revisions are never prompts and appear in the work queue under "Historik, ersatta revisioner" with what replaced them.
+- **Review material.** The work queue lists the overview's `sources` under "Underlag och granskningspaket", with links (Notion pages and github.com only).
+
+Tests: `tests/decisions.test.cjs` (synthetic data shaped like the 18 December overview: seven prompts on six pages before, five after), the 167/168-hour boundary in `tests/session.test.cjs`, and new browser scenarios in `tests/browser/ui.e2e.mjs` and `tests/browser/session.e2e.mjs`. Physical iPhone and WebKit are still not tested.
