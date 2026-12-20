@@ -62,6 +62,29 @@ await scenario('since last visit shows only newer things',async p=>{const t=awai
 await scenario('update banner for a newer published version',async(p)=>{await p.route('**/version.json*',r=>r.fulfill({json:{version:'99.0'}}));await p.evaluate(()=>checkAppVersion());assert.ok(await p.getByText('Ny appversion 99.0').isVisible())});
 await scenario('nothing private is stored',async p=>{await p.evaluate(()=>rememberVisit());const s=await p.evaluate(()=>JSON.stringify(localStorage));assert.doesNotMatch(s,/testleverantör|Syntetisk|demo-app|synthetic/)});
 
+// NEXUS-024: read times, analysis state and the decision view.
+const pageN=n=>'https://app.notion.com/p/'+String(n).padStart(32,'0');
+const tidyApi=()=>{const a=mockApi({conclusions:{}}),t=(id,status,owner,n)=>({id,title:'Uppgift '+id,status,owner,priority:'P0',url:pageN(n)});
+ a.overview.agents=[{...a.overview.agents[0],name:'Claude'}];
+ a.overview.tasks=[t('CTI-17-R1','Blockerad','Claude',1),t('CTI-17-R2','Redo','Claude',2),t('NEXUS-008','Blockerad','Claude',8),t('NEXUS-006','Granskning','Ägare',6)];
+ a.overview.decisions=[{title:'Oberoende verifiering',description:'Granskad beslutstext.',url:pageN(8)},{title:'Publiceringsspärr',description:'Gäller R2.',url:pageN(2)}];
+ a.overview.sources=[{name:'Granskningspaket 18 december',status:'Elva underlag',url:pageN(500)}];return a};
+await scenario('home shows when the queue was compiled and read, and when CTI was collected',async p=>{
+ const t=await p.locator('.age').first().textContent();assert.match(t,/Arbetskö sammanställd i dag .*, läst i dag/);assert.match(t,/Status bekräftas i Notion/);assert.match(t,/CTI-insamling i dag/);
+ assert.match(await p.locator('section',{hasText:'Senaste CTI'}).textContent(),/Bygger på insamling/)});
+await scenario('decision view: 008 once, replaced R1 only in history, review package via sources',async p=>{
+ const home=await p.locator('#content').textContent();assert.equal((home.match(/NEXUS-008/g)||[]).length,1);assert.doesNotMatch(home,/CTI-17-R1/);assert.match(home,/Granskad beslutstext/);
+ await b(p,'Öppna arbetskön').click();const q=p.locator('#content');assert.match(await q.textContent(),/Gäller NEXUS-008 · Blockerad · Claude/);assert.match(await q.textContent(),/Gäller CTI-17-R2 · Redo/);
+ assert.ok(!await p.getByText('Uppgift CTI-17-R1').isVisible());await p.locator('summary',{hasText:'Historik, ersatta revisioner (1)'}).click();assert.ok(await p.getByText(/CTI-17-R1, ersatt av CTI-17-R2\. Ingen åtgärd\./).isVisible());
+ await p.locator('summary',{hasText:'Underlag och granskningspaket (1)'}).click();assert.equal(await p.getByRole('link',{name:'Öppna Granskningspaket 18 december i ny flik'}).getAttribute('href'),pageN(500))},{api:tidyApi()});
+await scenario('an older collection analysed is named, newer data shown separately',async(p,api)=>{
+ await nav(p,'Rapporter');await pickDay(p,day(1));assert.equal(await p.locator('#content .state').first().textContent(),'Äldre insamling analyserad, nyare data finns');assert.match(await p.locator('#content').textContent(),/Bygger på insamling .* senaste insamling/)},
+ {api:(()=>{const a=mockApi();a.overview.reports[0].source_generated_at=day(1)+'T08:00:00Z';return a})()});
+await scenario('overview unreadable, collection readable: analysis state stays unknown everywhere',async p=>{
+ const home=await p.locator('#content').textContent();assert.match(home,/analysläge okänt/);assert.doesNotMatch(home,/ej analyserat/);
+ await nav(p,'Rapporter');assert.equal(await p.locator('#content .state').first().textContent(),'Insamlat, analysläge okänt');assert.match(await p.locator('#content').textContent(),/okänt om en analys finns/)},
+ {api:mockApi({fail:{'dashboard/overview.json':403}})});
+
 for(const [w,h,font] of [[320,568,''],[375,667,''],[430,932,''],[768,1024,''],[1280,800,''],[390,844,'200%']])await scenario(`layout ${w}×${h} ${font}: no overflow, 44 px targets, contrast`,async p=>{
  if(font)await p.evaluate(()=>{document.documentElement.style.fontSize='32px'});
  const check=async label=>{const bad=await p.evaluate(()=>{const out=[],d=document.querySelector('#detail'),root=d.open?d:document,lum=c=>{const [r,g,b]=c.match(/[\d.]+/g).map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*b};
@@ -71,7 +94,7 @@ for(const [w,h,font] of [[320,568,''],[375,667,''],[430,932,''],[768,1024,''],[1
   return [...new Set(out)]});assert.deepEqual(bad,[],label)};
  for(const v of ['home','apps','reports','operations','queue','pipeline','security','issues','sources','settings']){await p.evaluate(v=>{go(v);document.querySelectorAll('#content details').forEach(d=>d.open=true)},v);await check(v)}
  await p.evaluate(()=>openReader(reportList('daily')[0]));await check('reader');await p.evaluate(()=>openApproval('T-006'));await p.getByText('Godkänn i Notion').first().waitFor();await check('approval');await p.evaluate(()=>{const r=state.repos[1];return inspect(r)});await check('inspect');
-},{viewport:{width:w,height:h}});
+},{viewport:{width:w,height:h},api:(()=>{const a=mockApi(),t=a.overview.tasks[1];a.overview.tasks.push({...t,id:'T-005-R1',url:pageN(51)},{...t,id:'T-005-R2',status:'Redo',url:pageN(52)});a.overview.decisions.push({title:'Gäller R2',description:'Text.',url:pageN(52)});return a})()});
 await scenario('keyboard: tab reaches header, content and nav; Escape closes the reader',async p=>{
  await p.evaluate(()=>document.activeElement.blur());const seen=[];for(let i=0;i<40;i++){await p.keyboard.press('Tab');seen.push(await p.evaluate(()=>{const a=document.activeElement;return (a.getAttribute('aria-label')||a.textContent)+(a===document.body||getComputedStyle(a).outlineStyle!=='none'?'':' NOFOCUS')}))}
  assert.ok(!seen.some(s=>s.endsWith('NOFOCUS')),seen.join('|'));assert.ok(seen.indexOf('Uppdatera')<seen.indexOf('Öppna arbetskön')&&seen.indexOf('Öppna arbetskön')<seen.indexOf('Appar'));
