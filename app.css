@@ -80,3 +80,4 @@ dialog{background:var(--bg);color:var(--text);border:1px solid var(--line);borde
 @media(max-width:600px){dialog{margin:auto 0 0;width:100%;max-height:92dvh;border-radius:1rem 1rem 0 0;padding-bottom:calc(1.5rem + env(safe-area-inset-bottom))}dialog.full{height:100dvh;max-height:none;border:0;border-radius:0}dialog.full .dialoghead{padding-top:calc(.625rem + env(safe-area-inset-top))}}
 @media(min-width:850px){nav{inset:0 auto 0 0;width:12rem;grid-template-columns:1fr;align-content:start;gap:.25rem;border-top:0;border-right:1px solid var(--line);padding:1rem .75rem}nav button{display:flex;align-items:center;gap:.75rem;font-size:1rem;padding:.625rem .75rem}header,main{margin-left:12rem}main{padding:1.5rem 2rem 3rem}header{padding-left:2rem}.next>.primary{width:auto}}
 @media(prefers-reduced-motion:reduce){#refresh.busy svg{animation:none;opacity:.5}}
+.sso-code{font:700 2rem/1.2 ui-monospace,Menlo,monospace;letter-spacing:.15em;color:var(--text);margin:.25rem 0}

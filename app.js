@@ -18,7 +18,7 @@ function when(value){const d=new Date(value);if(!Number.isFinite(d.getTime()))re
 function dayName(p){const d=new Date(p.length===7?p+'-01T12:00:00':p+'T12:00:00');return Number.isFinite(d.getTime())?d.toLocaleDateString('sv-SE',p.length===7?{month:'long',year:'numeric'}:{weekday:'long',day:'numeric',month:'long'}):p}
 // Why a read failed, in words the owner can act on. 404 is also what GitHub answers when access is missing.
 function failure(e){if(e.offline)return ['offline',e.message+'.'];if(e.status===403||e.status===404)return ['denied','Inloggningen saknar läsbehörighet, eller så finns filen inte (GitHub '+e.status+').'];return ['error',String(e.message||'Läsfel')]}
-const state={view:'home',owner:'',repos:[],connected:false,write:false,busy:false,query:'',filter:'all',partial:false,updated:'',generation:0,detail:0,executive:null,executiveError:'',executiveBusy:false,executiveCheckedAt:0,executiveReadAt:0,executiveCti:null,executiveKind:'',collectionKind:'',ciBusy:false,reportTab:'cti',reportKind:'daily',reportPeriod:'',since:0,decisions:new Map()};
+const state={view:'home',owner:'',repos:[],connected:false,write:false,busy:false,query:'',filter:'all',partial:false,updated:'',generation:0,detail:0,executive:null,executiveError:'',executiveBusy:false,executiveCheckedAt:0,executiveReadAt:0,executiveCti:null,executiveKind:'',collectionKind:'',ciBusy:false,reportTab:'cti',reportKind:'daily',reportPeriod:'',since:0,decisions:new Map(),sso:false,ssoPending:null,ssoError:''};
 let token='';
 state.remembered=false;state.rememberedExpires=0;
 state.loginAt=0;state.sessionNote='';state.restoring=false;
@@ -115,8 +115,9 @@ function checkTrustedExpiry(){if(!sessionExpired())return false;logout(true);not
 function writeScopes(header){return String(header||'').split(',').map(x=>x.trim()).filter(x=>x&&!/^(read:[a-z_]+|user:email)$/.test(x))}
 async function enableTrustedSession(){
  if(!state.connected||!token||state.write)throw Error('Endast läsinloggning kan sparas.');
- const gen=state.generation,secret=token,changed=()=>gen!==state.generation||secret!==token||state.write;
- const record=await sealSession(secret,state.loginAt||Date.now());
+ const gen=state.generation,current=token,changed=()=>gen!==state.generation||current!==token||state.write;
+ // A GitHub sign-in is stored with its refresh token so that the seven days are not cut short after eight hours.
+ const record=await sealSession(state.sso&&ssoGrant?grantSecret(ssoGrant):current,state.loginAt||Date.now());
  if(changed())throw Error('Sessionen ändrades.');
  await sessionOp(async()=>{if(changed())throw Error('Sessionen ändrades.');await sessionTransaction('readwrite',s=>s.put(record,SESSION_RECORD))});
  if(changed())return;
@@ -143,7 +144,7 @@ async function restoreTrustedSession(){
   if(gen!==state.generation||state.connected)return;
   state.restoring=false;
   if(!c){if(expected){try{localStorage.removeItem(SESSION_MARKER)}catch{}notice('Sjudagarssessionen har upphört. Logga in igen.');go('settings')}return}
-  token=c.secret;state.connected=true;state.write=false;state.remembered=true;state.rememberedExpires=c.expires;state.sessionNote='';
+  const g=grantFromSecret(c.secret);if(g){ssoGrant=g;token=g.t;state.sso=true}else token=c.secret;state.connected=true;state.write=false;state.remembered=true;state.rememberedExpires=c.expires;state.sessionNote='';
   if(state.view==='settings')state.view='home';
   await refresh();
  }catch{if(gen===state.generation&&!state.connected){state.restoring=false;if(expected)notice('Den sparade sessionen kunde inte läsas just nu. Stäng och öppna appen igen, eller logga in.');go('settings')}}
@@ -206,7 +207,7 @@ function issues(root){
 function settings(root){
   if(!state.connected&&savedCredential())root.append(unlockPanel());
   if(state.connected){
-    root.append(section('GitHub',el('p','','Inloggad som '+(state.owner||'GitHub-användare')+(state.write?' med skrivläge.':'. Endast läsning.')),add(el('div','buttons'),btn(savedCredential()?'Lås appen':'Logga ut',()=>savedCredential()?lockApp():logout(true)),...(savedCredential()?[btn('Logga ut och glöm',()=>{if(confirm('Logga ut och radera den sparade inloggningen från enheten?'))forgetAndLogout()})]:[]))),trustedSessionPanel());
+    root.append(section('GitHub',el('p','','Inloggad som '+(state.owner||'GitHub-användare')+(state.sso?' via GitHub-inloggning. Endast läsning.':state.write?' med skrivläge.':'. Endast läsning.')),add(el('div','buttons'),btn(savedCredential()?'Lås appen':'Logga ut',()=>savedCredential()?lockApp():logout(true)),...(savedCredential()?[btn('Logga ut och glöm',()=>{if(confirm('Logga ut och radera den sparade inloggningen från enheten?'))forgetAndLogout()})]:[]))),trustedSessionPanel());
   }else{
     const form=el('form'),input=passInput('Fine-grained GitHub token'),canWriteBox=el('input'),remember=el('input'),pass=passInput('Ny lösenfras (minst 12 tecken)','new-password'),again=passInput('Upprepa lösenfras','new-password'),fields=el('div','stack'),msg=el('p','warn'),submit=el('button','primary','Logga in');
     canWriteBox.type=remember.type='checkbox';pass.minLength=again.minLength=12;pass.disabled=again.disabled=true;fields.hidden=true;again.name='confirm-password';fields.append(pass,again);submit.type='submit';submit.disabled=state.busy;msg.setAttribute('role','status');
@@ -218,7 +219,8 @@ function settings(root){
       logout(false);const gen=state.generation;token=secret;state.connected=true;state.write=canWrite;state.loginAt=Date.now();go('home');await refresh();
       if(gen===state.generation&&state.connected&&save){try{await storeCredential(p,p2,secret,canWrite,gen);notice('Inloggad. Token är sparad krypterad. Spara lösenfrasen i iPhone Lösenord under pilotens.github.io (app-factory-vault).')}catch(e){if(gen===state.generation)notice('Inloggad, men kunde inte spara med lösenfras: '+e.message)}}
     });
-    root.append(section(savedCredential()?'Logga in med ny token':'Logga in med GitHub',el('p','','Efter inloggningen är du inloggad i sju dagar på den här enheten. Använd bara din egen, skärmlåsta enhet.'),form,fold('Vilken token behövs?',el('p','','Skapa en fine-grained token som bara når dina egna appar. Contents: read för rapporter och Actions: read för körningar räcker för daglig användning. Issues: write och Actions: write behövs bara för skrivläge.'),link('Skapa token på GitHub ↗','https://github.com/settings/personal-access-tokens/new'))));
+    if(ssoConfig)root.append(ssoPanel());
+    root.append(section(ssoConfig?'Logga in med token':savedCredential()?'Logga in med ny token':'Logga in med GitHub',el('p','','Efter inloggningen är du inloggad i sju dagar på den här enheten. Använd bara din egen, skärmlåsta enhet.'),form,fold('Vilken token behövs?',el('p','','Skapa en fine-grained token som bara når dina egna appar. Contents: read för rapporter och Actions: read för körningar räcker för daglig användning. Issues: write och Actions: write behövs bara för skrivläge.'),link('Skapa token på GitHub ↗','https://github.com/settings/personal-access-tokens/new'))));
   }
   root.append(notionSettings());
   if(state.connected)root.append(fold(savedCredential()?'Byt lösenfras':'Spara även med lösenfras',rememberPanel()));
@@ -262,9 +264,9 @@ function go(view){
 // Back (swipe, button or browser) closes an open dialog first, then returns to the previous view and position.
 function openDialog(full=false){const d=$('#detail');d.classList.toggle('full',full);if(!d.open){d.showModal();history.pushState({view:state.view,dialog:true},'')}d.scrollTop=0}
 window.addEventListener('popstate',e=>{const d=$('#detail');if(d.open)d.close();const view=e.state?.view||'home';if(view!==state.view)show(view,scrolls[view]||0)});
-function logout(show=true,revoke=true){if(revoke)clearTrustedSession();else{state.remembered=false;state.rememberedExpires=0;}selectedDomain='all';cyberDraft='';cyberSave=false;$('#detailbody').replaceChildren();state.generation++;state.detail++;token='';Object.assign(state,{owner:'',repos:[],connected:false,write:false,busy:false,partial:false,updated:'',query:'',filter:'all',executive:null,executiveError:'',executiveKind:'',collectionKind:'',ciBusy:false,reportPeriod:'',executiveBusy:false,executiveCheckedAt:0,executiveReadAt:0,executiveCti:null,decisions:new Map(),loginAt:0,sessionNote:'',restoring:false});if($('#detail').open)$('#detail').close();if(show){notice('Utloggad. Token och hämtade uppgifter är borttagna.');go('settings')}}
+function logout(show=true,revoke=true){if(revoke)clearTrustedSession();else{state.remembered=false;state.rememberedExpires=0;}selectedDomain='all';cyberDraft='';cyberSave=false;$('#detailbody').replaceChildren();state.generation++;state.detail++;token='';Object.assign(state,{owner:'',repos:[],connected:false,write:false,busy:false,partial:false,updated:'',query:'',filter:'all',executive:null,executiveError:'',executiveKind:'',collectionKind:'',ciBusy:false,reportPeriod:'',executiveBusy:false,executiveCheckedAt:0,executiveReadAt:0,executiveCti:null,decisions:new Map(),loginAt:0,sessionNote:'',restoring:false,sso:false,ssoPending:null});ssoGrant=null;ssoFlow++;if($('#detail').open)$('#detail').close();if(show){notice('Utloggad. Token och hämtade uppgifter är borttagna.');go('settings')}}
 async function githubFetch(secret,path,body){if(!path.startsWith('/')||path.startsWith('//'))throw Error('Ogiltig API-sökväg');let headers={Accept:'application/vnd.github+json',Authorization:'Bearer '+secret};if(body!==undefined)headers['Content-Type']='application/json';try{return await fetch('https://api.github.com'+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'})}catch{throw Object.assign(Error(navigator.onLine===false?'Enheten är offline':'Ingen kontakt med GitHub'),{offline:true})}}
-async function gh(path,body,gen=state.generation){if(checkTrustedExpiry())throw Error('Sessionen har upphört');if((state.remembered||!state.write)&&body!==undefined)throw Error('Inloggningen tillåter endast läsning. Logga in med skrivläge');if(gen!==state.generation||!token)throw Error('Anslut GitHub först');const response=await githubFetch(token,path,body);if(gen!==state.generation)throw Error('Session avslutad');if(!response.ok){if(response.status===401&&state.remembered){logout(true);notice('GitHub-tokenen är inte längre giltig. Logga in igen.')}throw Object.assign(Error('GitHub HTTP '+response.status),{status:response.status})}return {data:response.status===204?null:await response.json(),next:(response.headers.get('Link')||'').includes('rel="next"'),scopes:response.headers.get('X-OAuth-Scopes')}}
+async function gh(path,body,gen=state.generation,retry=true){if(checkTrustedExpiry())throw Error('Sessionen har upphört');if((state.remembered||!state.write)&&body!==undefined)throw Error('Inloggningen tillåter endast läsning. Logga in med skrivläge');if(gen!==state.generation||!token)throw Error('Anslut GitHub först');if(state.sso)await ssoFresh(gen);if(gen!==state.generation)throw Error('Session avslutad');const response=await githubFetch(token,path,body);if(gen!==state.generation)throw Error('Session avslutad');if(!response.ok){if(response.status===401&&state.sso&&retry){await ssoFresh(gen,true);return gh(path,body,gen,false)}if(response.status===401&&state.remembered){logout(true);notice('GitHub-inloggningen är inte längre giltig. Logga in igen.')}throw Object.assign(Error('GitHub HTTP '+response.status),{status:response.status})}return {data:response.status===204?null:await response.json(),next:(response.headers.get('Link')||'').includes('rel="next"'),scopes:response.headers.get('X-OAuth-Scopes')}}
 async function pages(path,max,gen){let items=[],next=false;for(let i=1;i<=max;i++){let x=await gh(path+(path.includes('?')?'&':'?')+'per_page=100&page='+i,undefined,gen);if(!Array.isArray(x.data))throw Error('Oväntat API-svar');items.push(...x.data);next=x.next;if(!next)break}return {items,partial:next}}
 const attempt=async f=>{try{return {ok:true,data:await f()}}catch(e){const [kind]=failure(e);return {ok:false,error:e.message,kind}}};
 const ep=(owner,name)=>'/repos/'+encodeURIComponent(owner)+'/'+encodeURIComponent(name);
@@ -316,7 +318,7 @@ state.restoring=hasSessionMarker();if(savedCredential()&&!state.restoring)state.
 history.replaceState({view:state.view},'');
 
 // Check the public deployment independently of GitHub data synchronization.
-const APP_VERSION='5.1';
+const APP_VERSION='5.2';
 function reloadLatest(){if(confirm('Ladda om appen? En sparad sjudagarssession återansluts automatiskt.')){const u=new URL(location.href);u.searchParams.set('refresh',String(Date.now()));location.replace(u.href)}}
 function newerVersion(a,b){const p=String(a).split('.').map(Number),q=String(b).split('.').map(Number);if(!/^\d+\.\d+(?:\.\d+)?$/.test(String(a)))return false;for(let i=0;i<Math.max(p.length,q.length);i++){const d=(p[i]||0)-(q[i]||0);if(d!==0)return d>0}return false}
 let versionChecking=false;
@@ -328,4 +330,4 @@ window.addEventListener('online',()=>{if(state.connected&&!state.busy)refresh()}
 setInterval(()=>{if(checkTrustedExpiry())return;if(document.visibilityState==='visible'&&state.connected&&!state.busy&&!$('#detail').open)refreshExecutive()},300000);
 
 window.addEventListener('storage',e=>{if(e.key===SESSION_MARKER&&state.remembered){logout(false,false);notice('Enhetssessionen har ändrats eller låsts i en annan flik.');go('settings')}});
-render();restoreTrustedSession();
+render();loadSsoConfig();restoreTrustedSession();
