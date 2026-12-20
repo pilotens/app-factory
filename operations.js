@@ -168,7 +168,7 @@ function approvalState(t,decision){
 }
 const needsApproval=t=>['pending','changed'].includes(approvalState(t,decisionFor(t)));
 const unmet=t=>(t.approval.depends??[]).filter(d=>!d.met);
-function approvals(){const tasks=(state.executive?.tasks||[]).slice().sort(byPriority);return {open:tasks.filter(needsApproval),unknown:tasks.filter(t=>approvalState(t,decisionFor(t))==='unknown')}}
+function approvals(){const all=state.executive?.tasks||[],replaced=replacedRevisions(all),tasks=all.filter(t=>!replaced.has(t.id)).sort(byPriority);return {open:tasks.filter(needsApproval),unknown:tasks.filter(t=>approvalState(t,decisionFor(t))==='unknown')}}
 const DECISION_SHORT={sending:'Skickar…',waiting:'Väntar på svar',failed:'Inte sparat',changed:'Inte sparat',unclear:'Svar saknas'};
 function approvalRow(t){
  const changed=approvalState(t,decisionFor(t))==='changed';
