@@ -151,6 +151,126 @@ function attentionAction(a,cls=''){
  return btn('Visa i arbetskön',()=>go('queue'),cls)
 }
 function attentionRow(a){const r=row(a.title,a.why,attentionAction(a));if(a.task)r.firstChild.append(el('p','muted',a.task));return r}
+// Owner approval of work start. Notion is the source: the app holds no Notion key and cannot write there itself.
+// A decision goes to a workflow in the private nexus-ops repo, which checks owner, task, version and state before
+// it writes. That workflow is not part of this repo. Contract and remaining setup: docs/nexus-approval.md.
+const DECISION={workflow:'nexus-approve.yml',path:'dashboard/decisions/',wait:120000,poll:3000};
+const isRevision=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+// Without scope and expected result there is nothing to approve, so such a task can only be opened in Notion.
+const validApproval=a=>record(a)&&typeof a.approved==='boolean'&&isRevision(a.revision)&&(a.approved_revision===undefined||isRevision(a.approved_revision))&&boundedText(a.scope,4000)&&!!a.scope.trim()&&boundedText(a.result,2000)&&!!a.result.trim()&&boundedText(a.consequences??'',2000)&&boundedArray(a.depends??[],20,d=>record(d)&&boundedText(d.id,50)&&boundedText(d.title??'',200)&&typeof d.met==='boolean');
+// A decision only counts for the version it was made on.
+const decisionFor=t=>{const d=state.decisions.get(t.id);return d&&d.revision===t.approval?.revision?d:undefined};
+function approvalState(t,decision){
+ const fixed={Klar:'done',Granskning:'review','Pågår':'running',Blockerad:'blocked'}[t.status];if(fixed)return fixed;
+ const a=t.approval;if(!validApproval(a))return 'unknown';
+ if(decision?.phase==='saved'&&decision.revision===a.revision)return 'approved';
+ return !a.approved?'pending':a.approved_revision&&a.approved_revision!==a.revision?'changed':'approved'
+}
+const needsApproval=t=>['pending','changed'].includes(approvalState(t,decisionFor(t)));
+const unmet=t=>(t.approval.depends??[]).filter(d=>!d.met);
+function approvals(){const tasks=(state.executive?.tasks||[]).slice().sort(byPriority);return {open:tasks.filter(needsApproval),unknown:tasks.filter(t=>approvalState(t,decisionFor(t))==='unknown')}}
+const DECISION_SHORT={sending:'Skickar…',waiting:'Väntar på svar',failed:'Inte sparat',changed:'Inte sparat',unclear:'Svar saknas'};
+function approvalRow(t){
+ const changed=approvalState(t,decisionFor(t))==='changed';
+ return navRow(t.title,(changed?'Ändrat sedan du godkände. ':'')+'Arbetsstart, '+t.owner+', '+t.priority,()=>openApproval(t.id),DECISION_SHORT[decisionFor(t)?.phase]||'','warn')
+}
+function approvalEntry({open,unknown}){
+ if(!open.length)return unknown.length?section('Godkännanden',navRow(unknown.length+' uppdrag utan uppgift om godkännande','Öppna dem i Notion från arbetskön',()=>go('queue'))):null;
+ const p=section('Väntar på ditt godkännande',...open.slice(0,2).map(approvalRow));
+ if(open.length>2)p.append(navRow('Visa alla '+open.length,'I arbetskön',()=>go('queue')));
+ return p
+}
+const APPROVAL_TEXT={
+ pending:['warn','Gäller arbetsstart. Inte godkänt ännu.'],changed:['warn','Gäller arbetsstart. Uppdraget har ändrats sedan du godkände det och behöver ett nytt godkännande.'],
+ approved:['good','Godkänt för arbetsstart. Inte startat ännu.'],running:['muted','Arbetet pågår.'],blocked:['warn','Blockerat. Hindret måste lösas innan arbetet kan fortsätta.'],
+ review:['warn','Gäller granskning av ett resultat, inte arbetsstart. Granska och besluta i Notion.'],done:['good','Uppdraget är klart.']};
+let approvalView=null;
+function openApproval(id){
+ const t=state.executive?.tasks.find(t=>t.id===id);if(!t||!validApproval(t.approval))return;
+ const view=approvalView={task:t,detail:++state.detail,confirm:false,service:''};
+ $('#detailtitle').textContent=t.title;drawApproval();openDialog(true);
+ if(needsApproval(t)&&!decisionFor(t))approvalService().then(s=>{view.service=s;if(view===approvalView)drawApproval()})
+}
+// Availability only. What may be approved, and by whom, is decided by the workflow.
+async function approvalService(){
+ const r=await attempt(async()=>(await gh(ep(state.owner,CEO_REPO)+'/actions/workflows/'+DECISION.workflow)).data);
+ return r.ok?(r.data?.state==='active'?'on':'off'):/ 404$/.test(r.error)?'off':'unknown'
+}
+// Draws the version of the task that was opened, so that the text read is the text approved.
+function drawApproval(focus=false){
+ const view=approvalView;if(!view||view.detail!==state.detail)return;
+ const t=view.task,a=t.approval,d=decisionFor(t),kind=approvalState(t,d),[cls,text]=APPROVAL_TEXT[kind],wait=unmet(t);
+ const article=add(el('article','reader'),el('strong','state '+cls,text),metricList([['Utförs av',t.owner],['Status',d?.result?.status||t.status],['Uppdrag',t.id+', '+t.priority]].map(([label,value])=>({label,value}))),
+  el('h3','','Vad som ingår'),el('p','text',a.scope),el('h3','','Förväntat resultat'),el('p','text',a.result),el('h3','','Konsekvenser'),el('p','text',a.consequences?.trim()||'Inga är angivna.'));
+ if(kind==='approved'&&!a.approved_revision&&!d)article.append(el('p','muted','Godkänt direkt i Notion. Det finns ingen uppgift om vilken version du godkände.'));
+ if(wait.length)article.append(el('h3','','Väntar på'),...wait.map(d=>el('p','',d.id+(d.title?', '+d.title:''))),el('p','','Du kan godkänna nu, men arbetet startar först när detta är klart.'));
+ const notion=ceoExternal(t.url,'Läs hela uppdraget i Notion');if(notion)article.append(notion);
+ // The question follows the text it is about. Once answered, the outcome comes first.
+ const panel=decisionPanel(view);$('#detailbody').replaceChildren(...[d&&panel,article,!d&&panel].filter(Boolean));
+ if(focus&&panel){panel.querySelector('[data-focus]').focus({preventScroll:true});if(d)$('#detail').scrollTop=0;else panel.scrollIntoView({block:'nearest'})}
+}
+function decisionPanel(view){
+ const t=view.task,d=decisionFor(t),box=el('section','next'),head=(txt,cls='')=>{const h=el('h2',cls,txt);h.tabIndex=-1;h.dataset.focus='';return h};
+ const notion=(label,cls='')=>{const l=ceoExternal(t.url,label);if(l)l.className='launch-link '+cls;return l?[l]:[]},later=btn('Inte nu',()=>{$('#detail').close();notice('Inget har ändrats. Uppdraget väntar på ditt godkännande.')});
+ const buttons=(...n)=>add(el('div','buttons'),...n);
+ if(d?.phase==='saved'){
+  const x=d.result,wait=unmet(t);box.classList.add('calm');
+  return add(box,head(x.outcome==='already'?'Redan godkänt i Notion':'Godkänt i Notion','good'),
+   el('p','',wait.length?'Startar inte ännu. Uppdraget väntar på '+wait.map(d=>d.id).join(', ')+'.':x.status==='Redo'?'I kö, inte startat. '+t.owner+' kan plocka upp uppdraget vid nästa körning.':'Inte i kö ännu. Statusen är '+x.status+'.'),
+   metricList([['Godkänd','Ja'],['Status',x.status===t.status?x.status+' (oförändrad)':x.status+' (var '+t.status+')'],['Beslutat av',x.by],['Tid',when(x.decided_at)],['Version',x.revision.slice(0,8)]].map(([label,value])=>({label,value}))))
+ }
+ if(!needsApproval(t))return null;
+ if(d?.phase==='sending'||d?.phase==='waiting')return add(box,head(d.phase==='sending'?'Skickar…':'Väntar på svar från Notion…'),el('p','','Uppdraget är inte godkänt förrän bekräftelsen syns här. Det kan ta ett par minuter. Du kan stänga rutan under tiden.'));
+ if(d?.phase==='changed')return add(box,head('Inte godkänt: uppdraget har ändrats','warn'),el('p','',d.message||'Texten har ändrats sedan den hämtades. Läs den nya versionen innan du godkänner.'),buttons(btn('Hämta den nya versionen',()=>reloadApproval(view),'primary'),...notion('Öppna i Notion')));
+ if(d?.phase==='unclear')return add(box,head('Inget svar ännu','warn'),el('p','','Beslutet kan ha sparats ändå. Kontrollera här eller i Notion innan du godkänner på nytt.'),buttons(btn('Kontrollera igen',()=>{setDecision(d,'waiting');awaitDecision(d)},'primary'),...notion('Öppna i Notion')));
+ if(d?.phase==='failed')return add(box,head('Inte godkänt','warn'),el('p','',d.message),buttons(btn('Försök igen',()=>{state.decisions.delete(t.id);openApproval(t.id)},'primary'),...notion('Öppna i Notion')));
+ if(!view.service)return add(box,head('Godkänn uppdrag'),el('p','','Kontrollerar om beslutet kan sparas härifrån…'));
+ if(view.service!=='on')return add(box,head('Godkänn i Notion'),el('p','',view.service==='off'?'Appen kan inte spara godkännanden ännu. Öppna uppdraget i Notion och kryssa i Godkänd.':'Det gick inte att kontrollera om appen kan spara godkännanden. Öppna uppdraget i Notion och kryssa i Godkänd.'),buttons(...notion('Godkänn i Notion','primary'),later));
+ if(!view.confirm)return add(box,head('Godkänn uppdrag?'),el('p','',t.owner+' får börja arbeta enligt texten ovan. Köp, utskick, ändrade behörigheter, merge och publicering ingår inte.'),buttons(btn('Godkänn uppdrag',()=>{view.confirm=true;drawApproval(true)},'primary'),later));
+ const form=el('form'),secret=passInput('Token för godkännanden','current-password'),submit=el('button','primary','Bekräfta godkännande');submit.type='submit';
+ form.append(vaultAccount('nexus-godkannande'),secret,submit);
+ form.addEventListener('submit',e=>{e.preventDefault();const value=secret.value.trim();secret.value='';if(value)sendDecision(view,value)});
+ return add(box,head('Bekräfta godkännandet'),el('p','','Din vanliga inloggning kan bara läsa. Ange din separata token för godkännanden. Den används en gång och sparas inte av appen.'),form,later)
+}
+function setDecision(d,phase,message=''){if(state.decisions.get(d.task)!==d)return;d.phase=phase;d.message=message;if(approvalView?.task.id===d.task)drawApproval(true);paint()}
+async function reloadApproval({task}){
+ const old=decisionFor(task);await refreshExecutive();const now=state.executive?.tasks.find(t=>t.id===task.id);
+ if(now&&validApproval(now.approval)&&now.approval.revision!==task.approval.revision)return openApproval(task.id);
+ if(old)setDecision(old,'changed','Den nya versionen har inte kommit till appen ännu. Läs och godkänn den i Notion.')
+}
+async function sendDecision({task},secret){
+ if(decisionFor(task))return;
+ const gen=state.generation,d={id:crypto.randomUUID(),task:task.id,revision:task.approval.revision,phase:'sending',message:'',result:null},fail=why=>setDecision(d,'failed',why+' Inget är sparat.');
+ state.decisions.set(d.task,d);drawApproval(true);
+ if(state.executive?.tasks.find(t=>t.id===d.task)?.approval?.revision!==d.revision)return setDecision(d,'changed');
+ const request=async(path,body)=>{const r=await githubFetch(secret,path,body);if(!r.ok)throw Object.assign(Error('GitHub HTTP '+r.status),{status:r.status});return r};
+ try{
+  const me=await request('/user'),login=String((await me.json()).login);
+  if(login.toLowerCase()!==state.owner.toLowerCase())return fail('Tokenen hör till ett annat GitHub-konto.');
+  if(writeScopes(me.headers.get('X-OAuth-Scopes')).length)return fail('Tokenen är en klassisk token och når för mycket. Använd en fine-grained token som bara når nexus-ops.');
+ }catch(e){return fail(e.status===401?'GitHub godtog inte tokenen.':e.message+'.')}
+ if(gen!==state.generation)return;
+ try{await request(ep(state.owner,CEO_REPO)+'/actions/workflows/'+DECISION.workflow+'/dispatches',{ref:'main',inputs:{decision_id:d.id,task_id:d.task,revision:d.revision}})}
+ catch(e){if(e.status&&e.status<500)return fail('Tokenen får inte starta godkännanden i nexus-ops (GitHub '+e.status+').')} // Otherwise it may have arrived: look for the answer.
+ setDecision(d,'waiting');await awaitDecision(d,gen)
+}
+const DECISION_FAILED={denied:'Servern kunde inte bekräfta dig som ägare.',not_allowed:'Uppdraget kan inte godkännas i sitt nuvarande läge.',write_failed:'Notion kunde inte spara beslutet.'};
+// "Approved" requires that the workflow has read the change back from Notion, for exactly this task and version.
+const validDecision=(x,d)=>record(x)&&x.schema==='nexus.decision.v1'&&x.decision_id===d.id&&x.task_id===d.task&&x.revision===d.revision&&(['approved','already'].includes(x.outcome)?x.notion_confirmed===true&&CEO_STATUSES.includes(x.status)&&boundedText(x.by,100)&&boundedText(x.decided_at,64)&&Number.isFinite(Date.parse(x.decided_at)):x.outcome==='changed'||Object.hasOwn(DECISION_FAILED,x.outcome));
+async function awaitDecision(d,gen=state.generation){
+ for(const end=Date.now()+DECISION.wait;;){
+  const r=await attempt(()=>archiveRead({name:CEO_REPO},gen,DECISION.path+d.id+'.json','main'));
+  if(gen!==state.generation)return;
+  if(r.ok&&validDecision(r.data,d)){
+   const x=r.data;if(x.outcome==='changed')return setDecision(d,'changed');
+   if(Object.hasOwn(DECISION_FAILED,x.outcome))return setDecision(d,'failed',DECISION_FAILED[x.outcome]+' Inget är godkänt.');
+   d.result=x;setDecision(d,'saved');return refreshExecutive(gen)
+  }
+  if(Date.now()>=end)return setDecision(d,'unclear');
+  await new Promise(r=>setTimeout(r,DECISION.poll))
+ }
+}
+
 const reportList=kind=>(state.executive?.reports||[]).filter(r=>r.kind===kind).sort((a,b)=>b.period.localeCompare(a.period));
 // When the collection an analysis was built on was made: the explicit field, otherwise a version stamp written
 // in the report's own captions. Empty when unknown; an unknown version is never assumed to match the latest data.
@@ -220,15 +340,16 @@ function ctiCard(){
  return box
 }
 function home(root){
- const signedIn=state.connected,list=signedIn?attention():[],x=state.executive;
+ const signedIn=state.connected,list=signedIn?attention():[],x=state.executive,approve=signedIn?approvalEntry(approvals()):null;
  if(signedIn)root.append(dataAge());
  if(!signedIn)root.append(promptConnect());
  else if(list.length){
   const [first,...rest]=list,next=add(el('section','next'),el('h2','',first.title),el('p','clamp',first.why),...(first.task?[el('p','muted',first.task)]:[]),attentionAction(first,'primary'));
   if(rest.length){const more=fold(rest.length+' till behöver dig');for(const a of rest.slice(0,5))more.append(attentionRow(a));if(rest.length>5)more.append(btn('Visa alla i arbetskön',()=>go('queue')));next.append(more)}
   root.append(next)
- }else if(x)root.append(add(el('section','next calm'),el('h2','','Inget väntar på dig'),el('p','','Inga beslut, blockerare, granskningar eller misslyckade körningar i arbetskön från '+when(x.generated_at)+'. Aktuell status finns i Notion.')));
+ }else if(x&&!approve)root.append(add(el('section','next calm'),el('h2','','Inget väntar på dig'),el('p','','Inga beslut, blockerare, granskningar eller misslyckade körningar i arbetskön från '+when(x.generated_at)+'. Aktuell status finns i Notion.')));
  if(signedIn&&!x)root.append(snapshotProblem());
+ if(approve)root.append(approve);
  const notion=notionReportLink(notionAddress(),'Öppna senaste CTI');
  const cti=!signedIn||(!reportList('daily').length&&!state.executiveCti)?notion||btn('Öppna senaste CTI',openLatestCti):btn('Öppna senaste CTI',openLatestCti);
  root.append(add(el('div','shortcuts'),btn('Öppna arbetskön',()=>go('queue')),cti),ctiCard());
@@ -281,10 +402,13 @@ function queue(root){
  const x=state.executive;root.append(dataAge());if(!x){root.append(snapshotProblem());return}
  const item=(title,desc,url,note)=>{const a=ceoExternal(url,'Öppna');if(a)a.setAttribute('aria-label','Öppna '+title+' i ny flik');const r=row(title,desc,a||undefined);if(note)r.firstChild.append(el('p','muted',note));return r};
  const replaced=replacedRevisions(x.tasks),active=x.tasks.filter(t=>!replaced.has(t.id)),decided=new Map();
+ const {open:waiting,unknown}=approvals();
+ if(waiting.length)root.append(section('Väntar på ditt godkännande ('+waiting.length+')',...waiting.map(approvalRow)));
+ if(unknown.length)root.append(section('Godkännande okänt',el('p','',(unknown.length===1?'Ett uppdrag':unknown.length+' uppdrag')+' i Redo eller Backlog saknar uppgift om godkännande. Öppna '+(unknown.length===1?'det':'dem')+' i Notion för att läsa och godkänna.')));
  if(x.decisions.length){const p=section('Beslut');for(const d of x.decisions){const t=active.find(t=>t.url&&t.url===d.url&&!decided.has(t.id));if(t)decided.set(t.id,d.title);p.append(item(d.title,d.description,d.url,t?'Gäller '+taskLine(t):''))}root.append(p)}
- const open=['Blockerad','Granskning','Pågår','Redo','Backlog'];let any=false;
- for(const k of [...open,'Klar']){const list=active.filter(t=>t.status===k).sort(byPriority);if(!list.length)continue;any=true;
-  const rows=list.map(t=>item(t.title,t.id+', '+t.priority+', '+t.owner,t.url,decided.has(t.id)?'Se beslutet ovan: '+decided.get(t.id):''));root.append(['Backlog','Klar'].includes(k)?fold(k+' ('+list.length+')',...rows):section(k+' ('+list.length+')',...rows))}
+ const open=['Blockerad','Granskning','Pågår','Redo','Backlog'];let any=waiting.length>0;
+ for(const k of [...open,'Klar']){const list=active.filter(t=>t.status===k&&!waiting.includes(t)).sort(byPriority);if(!list.length)continue;any=true;
+  const rows=list.map(t=>{const desc=t.id+', '+t.priority+', '+t.owner,note=decided.has(t.id)?'Se beslutet ovan: '+decided.get(t.id):'';if(validApproval(t.approval)){const r=navRow(t.title,desc,()=>openApproval(t.id),approvalState(t,decisionFor(t))==='approved'?'Godkänt':'','good');if(note)r.querySelector('.nav-text').append(el('small','',note));return r}return item(t.title,desc,t.url,note)});root.append(['Backlog','Klar'].includes(k)?fold(k+' ('+list.length+')',...rows):section(k+' ('+list.length+')',...rows))}
  if(replaced.size)root.append(fold('Historik, ersatta revisioner ('+replaced.size+')',...x.tasks.filter(t=>replaced.has(t.id)).map(t=>item(t.title,t.id+', ersatt av '+replaced.get(t.id)+'. Ingen åtgärd.',t.url))));
  if(!any)root.append(section('Arbetskön är tom',el('p','','Inga uppgifter i sammanställningen.')));
  if(x.sources.length)root.append(fold('Underlag och granskningspaket ('+x.sources.length+')',...x.sources.map(q=>item(q.name,q.status,q.url))))

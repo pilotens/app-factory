@@ -1,12 +1,7 @@
 // Mobile-first flows in Chromium with synthetic data.
 import assert from 'node:assert/strict';
-import {chromium,serve,attach,mockApi,login,day,report} from './harness.mjs';
-const site=await serve(),browser=await chromium.launch();let passed=0;
-async function scenario(name,fn,{api=mockApi(),signIn=true,init,...ctxOpt}={}){
- const errors=[],ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,locale:'sv-SE',timezoneId:'Europe/Stockholm',...ctxOpt});
- try{await attach(ctx,api);if(init)await ctx.addInitScript(init);const p=await ctx.newPage();p.setDefaultTimeout(6000);p.on('pageerror',e=>errors.push(e.message));p.on('console',m=>/Content Security|Refused/.test(m.text())&&errors.push(m.text()));p.on('dialog',d=>d.accept());await p.goto(site.url);await p.waitForFunction(()=>!state.restoring&&!state.busy);if(signIn)await login(p);await fn(p,api,ctx);assert.deepEqual(errors,[]);passed++;console.log('ok   '+name)}
- catch(e){process.exitCode=1;console.log('FAIL '+name+'\n     '+(e.stack||e))}finally{await ctx.close()}
-}
+import {scenarios,mockApi,login,day} from './harness.mjs';
+const {site,scenario,finish}=await scenarios();
 const b=(p,name,exact=true)=>p.getByRole('button',{name,exact}),nav=(p,n)=>p.locator('nav').getByRole('button',{name:n}).click(),title=p=>p.locator('#heading').textContent();
 const pickDay=(p,d)=>p.getByLabel('Datum',{exact:true}).evaluate((n,d)=>{n.value=d;n.dispatchEvent(new Event('change'))},d);
 const ADDRESS='https://app.notion.com/p/'+'b'.repeat(32),withNotion=`localStorage.setItem('app-factory:cti-notion-url-v1','${ADDRESS}')`;
@@ -98,10 +93,10 @@ for(const [w,h,font] of [[320,568,''],[375,667,''],[430,932,''],[768,1024,''],[1
   for(const n of root.querySelectorAll('*')){if(![...n.childNodes].some(c=>c.nodeType===3&&c.data.trim())||!n.checkVisibility()||n.closest('.sr,:disabled,option'))continue;let q=n,bg='rgba(0, 0, 0, 0)';while(q&&/, 0\)$/.test(bg=getComputedStyle(q).backgroundColor))q=q.parentElement;const a=lum(getComputedStyle(n).color),b=lum(bg),ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);if(ratio<4.5)out.push('contrast '+ratio.toFixed(1)+' '+n.textContent.slice(0,30))}
   return [...new Set(out)]});assert.deepEqual(bad,[],label)};
  for(const v of ['home','apps','reports','operations','queue','pipeline','security','issues','sources','settings']){await p.evaluate(v=>{go(v);document.querySelectorAll('#content details').forEach(d=>d.open=true)},v);await check(v)}
- await p.evaluate(()=>openReader(reportList('daily')[0]));await check('reader');await p.evaluate(()=>{const r=state.repos[1];return inspect(r)});await check('inspect');
+ await p.evaluate(()=>openReader(reportList('daily')[0]));await check('reader');await p.evaluate(()=>openApproval('T-006'));await p.getByText('Godkänn i Notion').first().waitFor();await check('approval');await p.evaluate(()=>{const r=state.repos[1];return inspect(r)});await check('inspect');
 },{viewport:{width:w,height:h},api:(()=>{const a=mockApi(),t=a.overview.tasks[1];a.overview.tasks.push({...t,id:'T-005-R1',url:pageN(51)},{...t,id:'T-005-R2',status:'Redo',url:pageN(52)});a.overview.decisions.push({title:'Gäller R2',description:'Text.',url:pageN(52)});return a})()});
 await scenario('keyboard: tab reaches header, content and nav; Escape closes the reader',async p=>{
  await p.evaluate(()=>document.activeElement.blur());const seen=[];for(let i=0;i<40;i++){await p.keyboard.press('Tab');seen.push(await p.evaluate(()=>{const a=document.activeElement;return (a.getAttribute('aria-label')||a.textContent)+(a===document.body||getComputedStyle(a).outlineStyle!=='none'?'':' NOFOCUS')}))}
  assert.ok(!seen.some(s=>s.endsWith('NOFOCUS')),seen.join('|'));assert.ok(seen.indexOf('Uppdatera')<seen.indexOf('Öppna arbetskön')&&seen.indexOf('Öppna arbetskön')<seen.indexOf('Appar'));
  await b(p,'Öppna senaste CTI').focus();await p.keyboard.press('Enter');await p.keyboard.press('Escape');await p.waitForTimeout(100);assert.ok(!await p.locator('#detail').evaluate(d=>d.open));assert.equal(await p.evaluate(()=>document.activeElement.textContent),'Öppna senaste CTI')},{isMobile:false,hasTouch:false,viewport:{width:1280,height:800}});
-await browser.close();site.close();console.log(passed+' passed');
+await finish();
