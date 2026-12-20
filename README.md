@@ -159,3 +159,14 @@ One-time setup:
 3. Put the worker URL (e.g. `https://app-factory-sso.<name>.workers.dev`) in `sso.json` as `relay`, and add the same origin to `connect-src` in the CSP of `index.html`.
 
 Tests: `node --test tests/*.test.cjs` covers the relay and grant parsing; `node tests/browser/sso.e2e.mjs` covers sign-in, renewal, a 401 retry, decline, cancel, lock and a 320 px layout with a mocked relay. Not covered: a real GitHub App, a deployed worker and a physical iPhone.
+
+## App Factory v5.3 — unlock with Face ID
+
+After any read-only sign-in (token or GitHub sign-in), Settings shows **Face ID → Använd Face ID**. The app creates a passkey for `pilotens.github.io` in iCloud Keychain (Face ID once or twice) and asks it for a WebAuthn PRF value. HKDF turns that value into an AES-256-GCM key that exists only in memory; the sign-in is re-encrypted with it and the plain seven-day session is deleted. From then on, opening the app shows **Lås upp med Face ID** (Safari may prompt right away), for 30 days from when Face ID was turned on. A renewed GitHub sign-in token is re-sealed with the key held in memory.
+
+- **Stronger than the seven-day session.** That session's key is usable by any script on the origin; the Face ID key cannot be produced without Face ID on this device. Only ciphertext, the credential ID and a random PRF salt are stored.
+- **Lock** (Lås appen) keeps Face ID; the next open needs Face ID. **Logga ut och glöm**, **Stäng av Face ID**, a new sign-in, an expired period or GitHub answering 401 delete the Face ID sign-in. The passkey itself stays in Passwords (App Factory) and can be removed there.
+- **Read-only only.** Write mode is still never stored.
+- **Requirements.** iOS/iPadOS 18 or later (WebAuthn PRF for iCloud Keychain passkeys) and the real HTTPS address. Where PRF is missing the app says so and keeps the seven-day session.
+
+Tests: `tests/faceid.test.cjs` (key derivation, 30-day period, tamper and wrong-key checks) and `node tests/browser/faceid.e2e.mjs` (Chromium virtual authenticator with PRF: turn on, reopen and unlock, lock, cancel, sign out, turn off, new sign-in, write mode, no-PRF device, 320 px with 200 % text). Not covered: Safari/WebKit, a physical iPhone and real Face ID.

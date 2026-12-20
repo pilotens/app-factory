@@ -66,11 +66,13 @@ function ssoFresh(gen=state.generation,force=false){
  if(!force&&(!ssoGrant.x||Date.now()<ssoGrant.x-120000))return Promise.resolve();
  return ssoRefreshing||(ssoRefreshing=(async()=>{
   try{
+   if(state.faceId){const g=await faceStoredGrant();if(gen!==state.generation)return;if(g&&g.t!==ssoGrant.t&&(!g.x||Date.now()<g.x-120000)){ssoGrant=g;token=g.t;return}}
    if(state.remembered){const c=await sessionOp(async()=>{const s=await sessionTransaction('readonly',x=>x.get(SESSION_RECORD));return s?openSession(s):null}).catch(()=>null);const g=grantFromSecret(c?.secret);if(gen!==state.generation)return;if(g&&g.t!==ssoGrant.t&&(!g.x||Date.now()<g.x-120000)){ssoGrant=g;token=g.t;return}}
    if(!ssoGrant.r||(ssoGrant.rx&&Date.now()>=ssoGrant.rx))return ssoEnded();
    const x=await ssoRelay('/refresh',{refresh_token:ssoGrant.r});if(gen!==state.generation)return;
    const g=grantFrom(x);if(!g)return ssoEnded();
    ssoGrant=g;token=g.t;
+   if(state.faceId)await resealFace(gen).catch(()=>{});
    if(state.remembered){const record=await sealSession(grantSecret(g),state.rememberedExpires-SESSION_DURATION);if(gen===state.generation&&state.remembered)await sessionOp(()=>sessionTransaction('readwrite',s=>s.put(record,SESSION_RECORD)))}
   }finally{ssoRefreshing=null}
  })())
